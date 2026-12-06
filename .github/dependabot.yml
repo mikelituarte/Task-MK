@@ -52,6 +52,15 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    ignore:
+      # mongo: solo parches de 8.0.x y reconstrucciones. Un cambio de versión
+      # mayor o menor cambia la featureCompatibilityVersion de los datos y exige
+      # backup, migración por pasos y alinear el backend: es una decisión humana
+      # (docs/infrastructure/stack.md).
+      - dependency-name: "mongo"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
