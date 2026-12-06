@@ -9,7 +9,7 @@ Monorepo con `frontend/`, `backend/` e `infrastructure/` (Docker Compose, Caddy 
 Toda la documentación está en [`docs/`](docs/):
 
 - [`docs/frontend/`](docs/frontend/)
-- [`docs/backend/`](docs/backend/): [stack, dependencias e imagen](docs/backend/stack.md), [núcleo transversal](docs/backend/core.md), [OpenAPI](docs/backend/openapi.yaml)
+- [`docs/backend/`](docs/backend/): [stack, dependencias e imagen](docs/backend/stack.md), [núcleo transversal](docs/backend/core.md), [persistencia y migraciones](docs/backend/persistence.md), [OpenAPI](docs/backend/openapi.yaml)
 - [`docs/infrastructure/`](docs/infrastructure/): [devcontainer](docs/infrastructure/devcontainer.md), [ficheros de entorno y `env-init`](docs/infrastructure/environment.md), [MongoDB](docs/infrastructure/mongodb.md), [convenciones y migraciones](docs/infrastructure/conventions.md), [stack de Compose](docs/infrastructure/stack.md)
 - [`docs/security/`](docs/security/)
 - [`docs/deployment/`](docs/deployment/): [secretos de producción](docs/deployment/secrets.md)
