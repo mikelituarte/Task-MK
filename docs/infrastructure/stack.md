@@ -15,7 +15,8 @@ Todas se fijan por digest y las actualiza Dependabot con 7 días de espera. Al c
 | Imagen | Versión | Digest | Consultado | Dónde |
 |---|---|---|---|---|
 | `mongo` | 8.0.38 | `sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01` | 2026-11-23 | `docker-compose.yml` (`mongodb`) |
-| `node` | 26-alpine (Node 26.13.1) | `sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5` | 2026-11-23 | `infrastructure/mongodb/Dockerfile` (`migrate`) |
+| `node` | 26-alpine (Node 26.13.1) | `sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5` | 2026-11-23 | `infrastructure/mongodb/Dockerfile` (`migrate`), `backend/Dockerfile` y `frontend/Dockerfile` (`deps`, `dev`, `build`) |
+| `nginxinc/nginx-unprivileged` | 1.30.6-alpine (nginx 1.30.6, Alpine 3.24.2) | `sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03` | 2026-12-06 (imagen del 2026-10-19) | `frontend/Dockerfile` (`prod`) |
 
 ### Actualizaciones de `mongo`
 
