@@ -1,0 +1,161 @@
+# Stack del frontend
+
+Paquete `frontend/`: SPA en React 19 y TypeScript, construida con Vite 8, sobre Node.js 26 en desarrollo (`node:26-alpine`, ver [`docs/infrastructure/stack.md`](../infrastructure/stack.md)).
+
+## Dependencias (SEC-009)
+
+Lista aprobada el 2026-11-09 (plan-frontend P6, D-32). Versiones aprobadas el 2026-12-06. Fuera de esta lista no entra ninguna dependencia sin aprobación humana, incluidos los paquetes que añada un componente de shadcn.
+
+Reglas:
+
+- Versión exacta, sin `^` ni `~`: `.npmrc` fija `save-exact=true`.
+- Ninguna versión con menos de 7 días al añadirla. El lockfile se genera con `npm install --before=<fecha − 7 días>`, de modo que tampoco las transitivas los tienen. El de esta versión usa `--before=2026-11-29`.
+- Todo `resolved` del lockfile apunta a `https://registry.npmjs.org/`. Las únicas entradas sin `resolved` son dependencias empaquetadas (`inBundle`) dentro de `@tailwindcss/oxide-wasm32-wasi`, que llegan en el tarball de ese paquete, descargado del registro.
+
+### Producción
+
+| Paquete | Versión | Publicada | Necesidad | Repositorio | En npm desde | Mantenedores | Licencia |
+|---|---|---|---|---|---|---|---|
+| `react` | 19.3.1 | 2026-10-14 | UI | react/react | 2011 | 2 | MIT |
+| `react-dom` | 19.3.1 | 2026-10-14 | Render en el DOM | react/react | 2014 | 2 | MIT |
+| `react-router-dom` | 7.18.7 | 2026-11-24 | Routing (`RouterProvider`) | remix-run/react-router | 2016 | 2 | MIT |
+| `@tanstack/react-query` | 5.108.4 | 2026-11-23 | Estado de servidor | TanStack/query | 2022 | 3 | MIT |
+| `zustand` | 5.1.0 | 2026-11-06 | Estado de UI | pmndrs/zustand | 2019 | 3 | MIT |
+| `react-hook-form` | 7.92.0 | 2026-11-11 | Formularios | react-hook-form/react-hook-form | 2019 | 1 | MIT |
+| `@hookform/resolvers` | 7.0.9 | 2026-11-24 | Zod en los formularios | react-hook-form/resolvers | 2020 | 3 | MIT |
+| `zod` | 4.6.7 | 2026-10-12 | Validación (la misma versión que el backend) | colinhacks/zod | 2020 | 1 | MIT |
+| `axios` | 1.21.1 | 2026-11-09 | HTTP | axios/axios | 2014 | 1 | MIT |
+| `clsx` | 2.1.1 | 2024-04-23 | Utilidad `cn` de shadcn | lukeed/clsx | 2018 | 1 | MIT |
+| `tailwind-merge` | 3.7.1 | 2026-11-19 | Utilidad `cn` de shadcn | dcastil/tailwind-merge | 2021 | 1 | MIT |
+| `class-variance-authority` | 0.7.1 | 2024-11-26 | Variantes de componentes shadcn | joe-bell/cva | 2022 | 1 | Apache-2.0 |
+| `lucide-react` | 1.83.0 | 2026-11-28 | Iconos de shadcn | lucide-icons/lucide | 2020 | 1 | ISC |
+| `radix-ui` | 1.8.1 | 2026-10-12 | Primitivas de Radix (paquete único que importan los componentes de shadcn) | radix-ui/primitives | 2022 | 2 | MIT |
+| `sonner` | 2.0.8 | 2026-08-09 | Toasts (componente de shadcn) | emilkowalski/sonner | 2023 | 1 | MIT |
+
+### Desarrollo
+
+| Paquete | Versión | Publicada | Necesidad | Repositorio | En npm desde | Mantenedores | Licencia |
+|---|---|---|---|---|---|---|---|
+| `vite` | 8.4.0 | 2026-11-26 | Build y servidor de desarrollo | vitejs/vite | 2020 | 3 | MIT |
+| `@vitejs/plugin-react` | 6.3.0 | 2026-11-09 | Plugin de React para Vite | vitejs/vite-plugin-react | 2021 | 3 | MIT |
+| `tailwindcss` | 4.3.5 | 2026-11-06 | CSS | tailwindlabs/tailwindcss | 2017 | 3 | MIT |
+| `@tailwindcss/vite` | 4.3.5 | 2026-11-06 | Tailwind 4 en Vite | tailwindlabs/tailwindcss | 2024 | 3 | MIT |
+| `tw-animate-css` | 1.4.0 | 2025-09-24 | Animaciones de shadcn con Tailwind 4 | Wombosvideo/tw-animate-css | 2025 | 1 | MIT |
+| `typescript` | 6.0.3 | 2026-04-16 | Compilador (`strict`) | microsoft/TypeScript | 2012 | 7 | Apache-2.0 |
+| `vitest` | 5.1.2 | 2026-11-25 | Tests | vitest-dev/vitest | 2021 | 5 | MIT |
+| `@vitest/coverage-v8` | 5.1.2 | 2026-11-25 | Cobertura | vitest-dev/vitest | 2023 | 5 | MIT |
+| `jsdom` | 31.0.1 | 2026-11-13 | Entorno DOM de Vitest | jsdom/jsdom | 2011 | 6 | MIT |
+| `@testing-library/react` | 16.3.3 | 2026-08-27 | Tests de componentes | testing-library/react-testing-library | 2019 | 18 | MIT |
+| `@testing-library/dom` | 10.4.2 | 2026-09-13 | *Peer* obligatoria de la anterior | testing-library/dom-testing-library | 2019 | 18 | MIT |
+| `@testing-library/user-event` | 14.6.13 | 2026-11-18 | Interacción del usuario en tests | testing-library/user-event | 2019 | 18 | MIT |
+| `@testing-library/jest-dom` | 8.0.0 | 2026-11-19 | *Matchers* del DOM (exige Vitest 5) | testing-library/jest-dom | 2019 | 18 | MIT |
+| `msw` | 3.0.8 | 2026-11-26 | Simulación de la API en tests | mswjs/msw | 2018 | 1 | MIT |
+| `@playwright/test` | 1.65.1 | 2026-11-13 | E2E (F8) | microsoft/playwright | 2020 | 5 | Apache-2.0 |
+| `eslint` | 10.16.0 | 2026-11-27 | Lint | eslint/eslint | 2013 | 2 | MIT |
+| `eslint-plugin-boundaries` | 7.4.5 | 2026-11-25 | Reglas de dependencia entre capas | javierbrea/eslint-plugin-boundaries | 2020 | 1 | MIT |
+| `typescript-eslint` | 8.74.0 | 2026-11-23 | Parser y reglas de TypeScript | typescript-eslint/typescript-eslint | 2019 | 2 | MIT |
+| `eslint-plugin-react-hooks` | 7.1.1 | 2026-04-17 | Reglas de hooks | facebook/react | 2018 | 1 | MIT |
+| `prettier` | 3.10.1 | 2026-11-12 | Formato | prettier/prettier | 2017 | 11 | MIT |
+| `@types/react` | 19.3.3 | 2026-11-25 | Tipos | DefinitelyTyped | 2016 | 1 | MIT |
+| `@types/react-dom` | 19.3.0 | 2026-09-09 | Tipos | DefinitelyTyped | 2016 | 1 | MIT |
+| `@types/node` | 26.6.11 | 2026-11-26 | Tipos de `vite.config.ts` (la misma versión que el backend) | DefinitelyTyped | 2016 | 1 | MIT |
+
+Decisiones del 2026-12-06:
+
+- **TypeScript 6.0.3, no 7.x.** `typescript-eslint` 8.74.0 admite `typescript >=4.8.4 <6.1.0`. Igual que en el backend.
+- **`react-router-dom` 7.18.7.** Es el paquete nombrado en el plan y sigue recibiendo parches. React Router 8 solo se publica como `react-router`, que sería una dependencia nueva.
+- **Sin `next-themes`.** El componente `sonner` que genera shadcn lo importa para leer el tema. Al generarlo (F3) se adapta ese único fichero para que use el `themeStore` propio, en vez de añadir una segunda fuente de verdad del tema.
+- **Sin `eslint-plugin-react`.** Solo es compatible con ESLint hasta la 9.7. Las reglas de seguridad de JSX se escriben con `no-restricted-syntax`.
+- **Sin la CLI de `shadcn` como dependencia.** `components.json` se escribe a mano. Generar componentes con `npx shadcn add` descarga del registro `ui.shadcn.com`, que no está en la lista de salida del devcontainer: hay que resolverlo antes de F3.
+
+### Avisos conocidos de `npm audit`
+
+| Paquete | Gravedad | Alcance | Estado |
+|---|---|---|---|
+| `minimatch` 11.0.9 ([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)) | Baja | Solo desarrollo: transitiva de `eslint` y `typescript-eslint` | La corrección (11.0.10) se publicó el 2026-11-30 y no cumplía los 7 días al generar el lockfile. Se actualiza en el siguiente cambio de dependencias |
+
+## Instalación: `--ignore-scripts` y lista explícita (D-03)
+
+`.npmrc` fija `ignore-scripts=true`, de modo que `npm install` y `npm ci` nunca ejecutan scripts de instalación, también en CI. La instalación de referencia es `npm ci --ignore-scripts`.
+
+**Lista explícita: vacía.** Ningún paquete necesita su script de instalación. Comprobado en F0 (2026-12-06): el único paquete del lockfile con script es `fsevents`, que solo se instala en macOS. Los binarios nativos de la toolchain (`rolldown`, `@tailwindcss/oxide`, `lightningcss`) llegan como dependencias opcionales por plataforma, sin scripts. El lockfile incluye las variantes `linux-x64` y `linux-arm64`, en glibc y en musl (Alpine).
+
+Si una dependencia nueva necesitara su script, se añade a esta sección y al `Dockerfile` (`npm rebuild <paquete>` tras `npm ci --ignore-scripts`), con aprobación humana.
+
+## TypeScript y alias `@/`
+
+- `strict: true`, más `noUncheckedIndexedAccess`, `verbatimModuleSyntax` y `noUnused*`. `any` explícito prohibido por ESLint.
+- Un solo `tsconfig.json` para `src/`, `test/` y los ficheros de configuración. `typecheck` y `build` ejecutan `tsc --noEmit`.
+
+| Herramienta | Mecanismo para `@/` |
+|---|---|
+| `tsc` | `compilerOptions.paths` |
+| Vite y Vitest | `resolve.alias` de `vite.config.ts` (Vitest la hereda con `mergeConfig`) |
+| ESLint (`eslint-plugin-boundaries`) | Resolver local `eslint/import-resolver.cjs` |
+
+## Vite: servidor de desarrollo y proxy (plan-frontend §7.5)
+
+- `host: 0.0.0.0`, puerto 5173 con `strictPort`.
+- `/api` se reenvía a `API_PROXY_TARGET`, por defecto `http://backend:3000` (D-30). La variable solo la lee Node al cargar `vite.config.ts`: no es `VITE_*` y no llega al navegador. El MVP no define ninguna variable `VITE_*`.
+- `xfwd: true` añade `X-Forwarded-For`, para que `TRUST_PROXY=1` del backend tenga sentido. Sin `changeOrigin`: el backend recibe el `Host` del cliente (D-29).
+- Comprobado con Vite 8.4.0 y un servidor de eco: una petición con `X-Forwarded-For: 203.0.113.7` llega como `203.0.113.7,127.0.0.1`, con `Host` y ruta intactos. Vite añade también `X-Forwarded-Host`, `-Port` y `-Proto`.
+- Vite escribe su caché en `node_modules/.vite` y `node_modules/.vite-temp` (configuración compilada).
+
+## Vitest
+
+Entorno `jsdom`, `vitest.setup.ts` carga los *matchers* de `@testing-library/jest-dom`. Tests junto al código (`src/**/*.test.{ts,tsx}`) y, fuera de `src`, `test/**/*.test.ts` (los de ESLint, en entorno `node`).
+
+## ESLint
+
+`eslint.config.js`. `npm run lint` falla ante cualquier error. `test/lint/rules.test.ts` comprueba las reglas con código de ejemplo.
+
+### Reglas de dependencia (plan-frontend §3.4)
+
+Con `eslint-plugin-boundaries`. Cada carpeta de `src` es un elemento; cualquier fichero fuera de ellos es un error.
+
+| Desde | Puede importar |
+|---|---|
+| `modules/*/domain` | `domain` de su módulo y `shared/domain`. Ningún paquete |
+| `modules/*/application` | `domain` y `application` de su módulo; `shared/domain`, `shared/infrastructure/query`, `shared/lib`; el `index.ts` de otros módulos |
+| `modules/*/infrastructure` | Su módulo (`domain`, `application`, `infrastructure`); `shared` salvo `ui` y `hooks` |
+| `modules/*/ui` (y `ui/pages`) | `domain`, `application` y `ui` de su módulo; `shared/domain`, `ui`, `hooks` y `lib`; el `index.ts` de otros módulos |
+| `modules/*/index.ts` | Su módulo y `shared` |
+| `shared/domain` | Solo `shared/domain`. Ningún paquete |
+| Resto de `shared` | Solo `shared`. Nunca `modules` |
+| `app` | `shared`, `app` y el `index.ts` de los módulos. Solo `app/router` importa `modules/*/ui/pages` (D-35) |
+| `main.tsx` | `app` y `shared` |
+| `*.test.ts(x)` | Además, paquetes y la `infrastructure` de su módulo (mocks de MSW) |
+
+Axios solo se importa en `modules/*/infrastructure` y `shared/infrastructure/http` (`no-restricted-imports`).
+
+### Seguridad y calidad
+
+En todo `src`. Prohibido desactivarlas con `eslint-disable` (plan-frontend §3.7).
+
+- `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` y URL `javascript:`.
+- `document.cookie` (y cualquier propiedad `cookie`).
+- `localStorage` y `sessionStorage` directos, también como `window.*`, `globalThis.*` o `self.*`: solo a través de `persist` de Zustand.
+- `process` en el código del navegador.
+- `any` explícito, `console`, `eval`, `new Function` y `export default` (salvo en los `*.config.*`, que lo exigen).
+- Directivas `eslint-disable` sin uso: aviso.
+
+## shadcn/ui y estilos
+
+- `components.json`: estilo `new-york`, Tailwind 4 con variables CSS, iconos `lucide`, alias a `@/shared/ui`, `@/shared/lib` (`utils` exporta `cn`) y `@/shared/hooks`. `registries` vacío: solo el registro oficial.
+- Los ficheros generados en `shared/ui` conservan el nombre y la estructura de shadcn (D-05).
+- Fuentes: la pila del sistema de Tailwind (`font-sans`). Ninguna fuente de un CDN: la CSP (`font-src 'self'`) lo impide.
+- `index.html` sin scripts ni estilos inline (CSP `script-src 'self'`).
+
+## Scripts (plan-frontend §7.8)
+
+| Script | Comando |
+|---|---|
+| `dev` | `vite` |
+| `build` | `tsc --noEmit && vite build` |
+| `preview` | `vite preview` |
+| `lint` | `eslint .` |
+| `format` | `prettier --write .` |
+| `typecheck` | `tsc --noEmit` |
+| `test` | `vitest run` |
+| `test:watch` | `vitest` |
+| `test:e2e` | `playwright test` (specs en `e2e/`, F8) |
