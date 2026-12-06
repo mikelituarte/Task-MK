@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+.git
+e2e
+playwright-report
+test-results
+*.env
+**/*.env
+.env*
+**/.env*
+npm-debug.log*

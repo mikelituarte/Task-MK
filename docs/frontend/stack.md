@@ -159,3 +159,40 @@ En todo `src`. Prohibido desactivarlas con `eslint-disable` (plan-frontend §3.7
 | `test` | `vitest run` |
 | `test:watch` | `vitest` |
 | `test:e2e` | `playwright test` (specs en `e2e/`, F8) |
+
+## Imagen Docker (plan-frontend F1)
+
+`frontend/Dockerfile`, con contexto `frontend/`. Bases por digest, registradas en [`docs/infrastructure/stack.md`](../infrastructure/stack.md): `node:26-alpine` (la misma que el backend) y `nginxinc/nginx-unprivileged:1.30.6-alpine` (rama estable de nginx, aprobada el 2026-12-06).
+
+| Etapa | Contenido |
+|---|---|
+| `deps` | `npm ci --ignore-scripts` con todas las dependencias, en una capa separada del código |
+| `dev` | `deps` + código. `CMD`: `vite --host 0.0.0.0 --port 5173`. Usuario `node`. Sin `HEALTHCHECK`: lo define `docker-compose.dev.yml` (D-31) |
+| `build` | `deps` + código. `npm run build` (`tsc --noEmit && vite build`), salida en `dist/` |
+| `prod` | nginx sin privilegios (uid 101) en el puerto 8080, con `dist/` y `nginx/default.conf`. `HEALTHCHECK` con `wget` de BusyBox contra `http://127.0.0.1:8080/` |
+
+`.dockerignore` excluye `node_modules`, `dist`, `coverage`, `.git`, `e2e`, `playwright-report`, `test-results` y cualquier fichero de entorno.
+
+Compatibilidad con las restricciones de Compose (`read_only`, `cap_drop: [ALL]`, `no-new-privileges`), comprobada en F1:
+
+- `prod`, con `tmpfs` en `/tmp` (pid) y `/var/cache/nginx` (temporales), corre como uid 101 y queda `healthy`.
+- `dev`, con `tmpfs` solo en `/tmp`, el código montado en `/app` y un volumen anónimo en `/app/node_modules`, como en `docker-compose.dev.yml`:
+  - Vite arranca, responde en 5173, pasa el health check de Compose y recarga al cambiar un fichero;
+  - Vite solo escribe en `node_modules/.vite` (caché) y `node_modules/.vite-temp` (configuración compilada). La imagen crea esas dos carpetas con propietario `node`; el volumen anónimo las hereda. El resto de `node_modules` es de `root` y de solo lectura para `node`;
+  - npm y npx escriben su caché en `/tmp` (`npm_config_cache=/tmp/.npm`).
+- El `HEALTHCHECK` usa `wget -Y off`: el `wget` de BusyBox respeta `http_proxy` pero no `no_proxy`, y Docker inyecta un proxy en los contenedores cuando lo define `~/.docker/config.json` (como en el devcontainer). Sin `-Y off`, la sonda salía por el proxy y el contenedor quedaba `unhealthy`.
+
+## nginx (`frontend/nginx/default.conf`)
+
+| Ruta | Comportamiento |
+|---|---|
+| `/api/` (con barra) | Proxy a `backend:3000` sin reescribir la ruta. `limit_req` 30 r/s por cliente (clave `$http_x_forwarded_for`), ráfaga de 60 sin retardo (`nodelay`), 429 al superarla. `Host` del cliente, `X-Forwarded-For` ampliado (`$proxy_add_x_forwarded_for`), `X-Forwarded-Proto` intacto (`$http_x_forwarded_proto`). `proxy_read_timeout 30s` |
+| `/assets/…` | Estático, `Cache-Control: public, max-age=31536000, immutable`. 404 real si el fichero no existe (D-29) |
+| `/` y `/index.html` | `index.html` con `Cache-Control: no-cache` |
+| Resto (`/login`, `/health`, `/api` sin barra…) | Fallback SPA (`try_files $uri /index.html`). `/health` nunca llega al backend. `/api` sin barra redirige a `/api/` |
+
+- `server_tokens off`, `client_max_body_size 128k` (413 por encima).
+- `absolute_redirect off`: las redirecciones de nginx son relativas. Sin ello llevarían el esquema y el puerto internos (`http://…:8080`), que no existen detrás de Caddy.
+- `resolver 127.0.0.11 valid=10s` y `proxy_pass` a una variable: nginx vuelve a resolver `backend` cuando se recrea (D-29, plan-infrastructure R-01). Tras recrear `backend` con otra IP, la API vuelve a responder en menos de 10 s sin reiniciar nginx.
+- Ninguna cabecera de seguridad: las aplica Caddy. Un `add_header` dentro de un `location` anula los heredados, así que solo se añade `Cache-Control`.
+- El 429 de `limit_req` y el 413 llevan el cuerpo HTML de nginx (sin versión), no JSON (D-29).
