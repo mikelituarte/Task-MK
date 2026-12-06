@@ -44,10 +44,10 @@ La versión de MongoDB es la misma que deben usar los tests del backend con `mon
 - `migrate` monta `infrastructure/mongodb/migrations/` en lectura y escritura, porque `migrate-mongo create` escribe ahí; `up` no escribe nada. Para crear una migración, se ejecuta con el uid del usuario, para que el fichero sea suyo:
 
   ```sh
-  docker compose … run --rm --no-deps --user "$(id -u):$(id -g)" migrate create <descripcion>
+  make migrate-create n=<descripcion>
   ```
 
-  En la fase 6 lo hará `make migrate-create n=<descripcion>`.
+  Equivale a `docker compose … run --rm --no-deps --user "$(id -u):$(id -g)" migrate create <descripcion>` (ver [`makefile.md`](makefile.md)).
 - `NODE_ENV`, `COOKIE_SECURE` y `TRUST_PROXY` los fija `environment:` del override (S-03, ver [`environment.md`](environment.md)).
 
 ### Restricciones de contenedor
@@ -78,31 +78,37 @@ Se aparta del comando del plan (`mongosh --quiet --eval "db.adminCommand('ping')
 
 ### Arrancar
 
-Mientras no exista el `Makefile` (fase 6), desde `infrastructure/`:
+Desde la raíz del repositorio. Todos los comandos están en [`makefile.md`](makefile.md).
 
 ```sh
-scripts/env-init        # una sola vez: genera env/*.env e infrastructure/.env
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.dev.yml ps
+make env-init           # una sola vez: genera infrastructure/env/*.env e infrastructure/.env
+make up                 # build, migraciones y espera a healthy
+make ps
 ```
 
-`ENV_DIR` sale de `infrastructure/.env`. Si falta, Compose se para con el mensaje `Falta ENV_DIR`.
+`make up` ejecuta `docker compose -f docker-compose.yml -f docker-compose.dev.yml --project-directory infrastructure up -d --build --wait`. `ENV_DIR` sale de `infrastructure/.env`; si falta ese fichero, `make` aborta y pide `make env-init`.
 
-Con un volumen vacío, `up -d --wait` deja `mongodb`, `backend` y `frontend` en `healthy` y `migrate` en `exited (0)` en unos 30 segundos.
+Con un volumen vacío, `make up` deja `mongodb`, `backend` y `frontend` en `healthy` y `migrate` en `exited (0)` en unos 40 segundos, incluido el build. Se comprobó el 2026-12-06 en un proyecto aparte (ver [`makefile.md`](makefile.md#probar-en-un-proyecto-aparte)).
 
 ### Comprobar
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml ps -a   # migrate: Exited (0)
-curl http://127.0.0.1:5173/api/v1/health                                # {"status":"ok"}, a través del proxy de Vite
-docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps migrate status
+make ps                                      # migrate: Exited (0)
+curl http://127.0.0.1:5173/api/v1/health     # {"status":"ok"}, a través del proxy de Vite
+make migrate-status                          # todas aplicadas
+make logs s=backend
+make down                                    # conserva el volumen mongo-data
 ```
 
 - Los cambios en `backend/src` y `frontend/src` se recargan sin reconstruir. `tsx watch` reinicia el proceso dentro del contenedor y Vite recarga la página.
-- Hay que reconstruir (`up -d --build`) solo si cambian `package.json`, el lockfile o el `Dockerfile`. Si cambian las dependencias, hay que borrar además el volumen anónimo de `node_modules`, que conserva las de la imagen anterior: `up -d --build --renew-anon-volumes <servicio>`.
+- `make up` reconstruye siempre, aunque solo hace falta si cambian `package.json`, el lockfile o el `Dockerfile`. Si cambian las dependencias, hay que borrar además el volumen anónimo de `node_modules`, que conserva las de la imagen anterior: `up -d --build --renew-anon-volumes <servicio>`.
 
 ### Problemas conocidos
 
 - **`localhost:5173` no muestra el stack.** Compose publica los puertos solo en `127.0.0.1` (IPv4). Si otro proceso escucha en `[::1]:5173`, por ejemplo un `vite` lanzado fuera de Docker, un navegador que resuelva `localhost` a IPv6 llega a ese proceso y no al contenedor. Se comprueba con `ss -ltnp | grep 5173`.
 
-Para borrar los datos de desarrollo hay que bajar el stack con `down -v`, que elimina el volumen `mongo-data`. Hace falta, por ejemplo, para regenerar los ficheros de entorno. No se hace nunca sin confirmación humana.
+Para borrar los datos de desarrollo se usa `make reset-db`, que hace falta, por ejemplo, para regenerar los ficheros de entorno:
+
+- Para el stack y borra solo el volumen `mongo-data`, después de escribir `BORRAR`.
+- Solo lo ejecuta una persona: los agentes tienen una regla `deny`.
+- No se usa `down -v`, que borraría también los volúmenes anónimos.

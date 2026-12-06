@@ -31,7 +31,7 @@ Reglas:
 infrastructure/scripts/env-init
 ```
 
-El target `make env-init` llegará con el `Makefile` (fase 6) y llamará a este script.
+Desde la raíz también se puede ejecutar `make env-init`, que llama a este script. Además, aborta si existe `/etc/taskmk` (ver [`makefile.md`](makefile.md)).
 
 Qué hace:
 
