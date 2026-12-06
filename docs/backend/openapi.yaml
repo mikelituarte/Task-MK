@@ -1,0 +1,186 @@
+openapi: 3.1.0
+info:
+  title: Task-MK API
+  version: 0.1.0
+  description: |
+    API REST del backend de Task-MK. Prefijo `/api/v1`, JSON en camelCase y fechas ISO 8601 UTC.
+    La SPA y la API comparten origen: no hay CORS en ningún entorno.
+
+    Toda respuesta lleva `Cache-Control: no-store`, `Content-Security-Policy: default-src 'none'`
+    y `X-Request-Id`, que genera siempre el backend (el de la petición se ignora).
+    Un 429 lleva `Retry-After`. Los health checks no tienen límite de tasa.
+
+    Se actualiza en cada fase con los endpoints nuevos.
+servers:
+  - url: /
+paths:
+  /health:
+    get:
+      operationId: getInternalHealth
+      summary: Health check interno
+      description: |
+        Lo usan el `HEALTHCHECK` de la imagen y Compose. No es accesible desde fuera:
+        nginx solo reenvía `/api/`. Sin límite de tasa.
+      tags: [health]
+      security: []
+      responses:
+        '200':
+          description: Backend y MongoDB disponibles.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, db]
+                properties:
+                  status: { const: ok }
+                  db: { const: up }
+        '503':
+          description: MongoDB no responde.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, db]
+                properties:
+                  status: { const: error }
+                  db: { const: down }
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: Health check público
+      description: |
+        Lo usan `deploy.yml` y la sonda externa. Nunca indica el estado de la base de datos.
+        Sin límite de tasa en el backend (la primera línea es `limit_req` de nginx).
+      tags: [health]
+      security: []
+      responses:
+        '200':
+          description: Servicio disponible.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { const: ok }
+        '503':
+          description: Servicio no disponible.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { const: error }
+components:
+  headers:
+    X-Request-Id:
+      description: Identificador de la petición, generado por el backend. Coincide con `error.requestId`.
+      schema: { type: string, format: uuid }
+    Retry-After:
+      description: Segundos hasta que se puede repetir la petición.
+      schema: { type: integer, minimum: 0 }
+  schemas:
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - CSRF_INVALID
+        - FORBIDDEN
+        - PROJECT_NOT_FOUND
+        - TASK_NOT_FOUND
+        - INVITATION_NOT_FOUND
+        - MEMBER_NOT_FOUND
+        - NOT_FOUND
+        - PROJECT_KEY_TAKEN
+        - EMAIL_ALREADY_REGISTERED
+        - PAYLOAD_TOO_LARGE
+        - PROJECT_ARCHIVED
+        - QUOTA_EXCEEDED
+        - LAST_OWNER
+        - ASSIGNEE_NOT_MEMBER
+        - ACCOUNT_TOKEN_INVALID
+        - INVALID_CURRENT_PASSWORD
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: |
+            Campo en notación de puntos. Los del body van sin prefijo (`title`, `members.0.role`);
+            los de query y params, con `query.` o `params.`. Un error del objeto entero usa
+            `body`, `query` o `params`.
+        message:
+          type: string
+          description: Mensaje en español. Nunca incluye el valor enviado.
+    Error:
+      description: Formato único de error. `details` siempre es un array.
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, details, requestId]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+            details:
+              type: array
+              items: { $ref: '#/components/schemas/ErrorDetail' }
+            requestId: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: '`VALIDATION_ERROR`: parámetros, query o body no válidos, o JSON mal formado.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: '`NOT_FOUND`: la ruta no existe.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    PayloadTooLarge:
+      description: '`PAYLOAD_TOO_LARGE`: body de más de 100 KB.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: '`RATE_LIMITED`: límite de tasa superado.'
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalError:
+      description: '`INTERNAL_ERROR`: error no controlado. Sin detalles ni pila.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+tags:
+  - name: health
+    description: Health checks
