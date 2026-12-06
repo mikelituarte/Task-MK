@@ -17,6 +17,12 @@ Todas se fijan por digest y las actualiza Dependabot con 7 días de espera. Al c
 | `mongo` | 8.0.38 | `sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01` | 2026-11-23 | `docker-compose.yml` (`mongodb`) |
 | `node` | 26-alpine (Node 26.13.1) | `sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5` | 2026-11-23 | `infrastructure/mongodb/Dockerfile` (`migrate`) |
 
+### Actualizaciones de `mongo`
+
+- Dependabot solo propone parches de 8.0.x y reconstrucciones de la misma versión: `.github/dependabot.yml` ignora los cambios de versión mayor y menor de `mongo`.
+- Pasar a otra versión mayor o menor (8.2, 9.0…) cambia la *featureCompatibilityVersion* (FCV) de los datos. Es una decisión humana aparte, con backup previo, subida de FCV por pasos y la misma versión en `mongodb-memory-server` del backend.
+- Dependabot no actualiza esta tabla. Al fusionar un PR de Dependabot que cambie `mongo`, hay que actualizar aquí la versión y el digest y, si cambia la versión, avisar al backend para que alinee `mongodb-memory-server`.
+
 La versión de MongoDB es la misma que deben usar los tests del backend con `mongodb-memory-server`.
 
 ## Desarrollo
