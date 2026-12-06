@@ -185,6 +185,26 @@ export default defineConfig(
     },
   },
 
+  // El esquema lo crean solo las migraciones; el usuario `app` no puede (SEC-024).
+  {
+    files: ['src/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: 'ExportDefaultDeclaration', message: 'Sin export default: usa exports con nombre.' },
+        {
+          selector: 'ExportNamedDeclaration > ExportSpecifier[exported.name="default"]',
+          message: 'Sin export default: usa exports con nombre.',
+        },
+        {
+          selector:
+            'CallExpression[callee.property.name=/^(createIndex|createIndexes|createCollection|dropIndex|dropIndexes|dropCollection|dropDatabase)$/]',
+          message: 'El backend no crea ni borra colecciones ni índices: eso lo hacen las migraciones (SEC-024).',
+        },
+      ],
+    },
+  },
+
   // Ficheros de configuración de herramientas: exigen export default.
   {
     files: ['eslint.config.js', 'vitest.config.ts'],
