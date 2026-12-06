@@ -1,0 +1,113 @@
+// @vitest-environment node
+import { fileURLToPath } from 'node:url';
+
+import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
+import { describe, expect, it } from 'vitest';
+
+// Comprueba las reglas de ESLint de F0 (plan-frontend §3.4 y seguridad) sobre código de ejemplo,
+// sin crear ficheros: ESLint analiza el texto como si estuviera en `filePath`.
+const cwd = fileURLToPath(new URL('../../', import.meta.url));
+const eslint = new ESLint({
+  cwd,
+  // Los ficheros virtuales no pertenecen al proyecto de TypeScript: sin reglas con tipos.
+  overrideConfig: [tseslint.configs.disableTypeChecked],
+});
+
+const lint = async (filePath: string, code: string): Promise<string[]> => {
+  const [result] = await eslint.lintText(code, { filePath: `${cwd}${filePath}` });
+  return (result?.messages ?? []).map((message) => message.ruleId ?? 'fatal');
+};
+
+describe('reglas de dependencia (§3.4)', () => {
+  it('application no puede importar Axios', async () => {
+    const rules = await lint(
+      'src/modules/tasks/application/useTasks.ts',
+      "import axios from 'axios';\nexport const x = axios;\n",
+    );
+    expect(rules).toContain('no-restricted-imports');
+  });
+
+  it('infrastructure sí puede importar Axios', async () => {
+    const rules = await lint(
+      'src/modules/tasks/infrastructure/AxiosTaskRepository.ts',
+      "import axios from 'axios';\nexport const x = axios;\n",
+    );
+    expect(rules).toEqual([]);
+  });
+
+  it('domain no importa paquetes', async () => {
+    const rules = await lint(
+      'src/modules/tasks/domain/Task.ts',
+      "import { useState } from 'react';\nexport const x = useState;\n",
+    );
+    expect(rules).toContain('boundaries/dependencies');
+  });
+
+  it('shared no puede importar modules', async () => {
+    const rules = await lint(
+      'src/shared/lib/x.ts',
+      "import * as tasks from '@/modules/tasks';\nexport const x = tasks;\n",
+    );
+    expect(rules).toContain('boundaries/dependencies');
+  });
+
+  it('ui puede importar shared/ui y el index.ts de otro módulo', async () => {
+    const inner = await lint(
+      'src/modules/tasks/ui/x.ts',
+      "import { sharedTexts } from '@/shared/ui/texts';\nimport * as a from '@/modules/auth/index';\nexport const x = [sharedTexts, a];\n",
+    );
+    expect(inner).toEqual([]);
+  });
+
+  it('domain no importa otros módulos', async () => {
+    const rules = await lint(
+      'src/modules/tasks/domain/Task.ts',
+      "import * as auth from '@/modules/auth';\nexport const x = auth;\n",
+    );
+    expect(rules).toContain('boundaries/dependencies');
+  });
+});
+
+describe('reglas de seguridad (F0, tarea 5)', () => {
+  it('prohíbe dangerouslySetInnerHTML', async () => {
+    const rules = await lint(
+      'src/shared/ui/Html.tsx',
+      'export function Html({ h }: { h: string }) {\n  return <div dangerouslySetInnerHTML={{ __html: h }} />;\n}\n',
+    );
+    expect(rules).toContain('no-restricted-syntax');
+  });
+
+  it('prohíbe document.cookie', async () => {
+    const rules = await lint('src/shared/lib/x.ts', 'export const c = document.cookie;\n');
+    expect(rules).toEqual(expect.arrayContaining(['no-restricted-properties', 'no-restricted-syntax']));
+  });
+
+  it('prohíbe innerHTML, outerHTML, insertAdjacentHTML y document.write', async () => {
+    const rules = await lint(
+      'src/shared/lib/x.ts',
+      "export function f(el: HTMLElement): void {\n  el.innerHTML = 'a';\n  el.outerHTML = 'a';\n  el.insertAdjacentHTML('beforeend', 'a');\n  document.write('a');\n}\n",
+    );
+    expect(rules.filter((rule) => rule === 'no-restricted-syntax')).toHaveLength(4);
+  });
+
+  it('prohíbe URL javascript:', async () => {
+    const rules = await lint('src/shared/lib/x.ts', "export const u = 'javascript:alert(1)';\n");
+    expect(rules).toContain('no-restricted-syntax');
+  });
+
+  it('prohíbe localStorage y sessionStorage directos', async () => {
+    const rules = await lint(
+      'src/shared/lib/x.ts',
+      "localStorage.setItem('a', 'b');\nwindow.sessionStorage.clear();\nexport {};\n",
+    );
+    expect(rules).toEqual(expect.arrayContaining(['no-restricted-globals', 'no-restricted-properties']));
+  });
+
+  it('prohíbe any explícito, console y export default', async () => {
+    const rules = await lint('src/shared/lib/x.ts', 'export const a: any = 1;\nconsole.log(a);\nexport default a;\n');
+    expect(rules).toEqual(
+      expect.arrayContaining(['@typescript-eslint/no-explicit-any', 'no-console', 'no-restricted-syntax']),
+    );
+  });
+});

@@ -1,0 +1,5 @@
+/* Tailwind 4 y animaciones de shadcn. Sin fuentes externas: Tailwind usa la pila del sistema. */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
