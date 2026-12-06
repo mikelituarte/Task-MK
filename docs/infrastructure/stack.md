@@ -61,6 +61,15 @@ La versión de MongoDB es la misma que deben usar los tests del backend con `mon
 
 Los límites de CPU y memoria (`deploy.resources`) son solo de producción.
 
+En `dev`, `read_only` no necesita excepciones ni `tmpfs` extra (comprobado el 2026-12-06):
+
+- `backend` (`tsx watch`) escribe su caché de compilación en `/tmp/tsx-1000/`, que es `tmpfs`.
+- `frontend` (Vite) escribe en `node_modules/.vite` y `node_modules/.vite-temp`, dentro del volumen anónimo, y la caché de compilación de Node en `/tmp`.
+- npm y npx escriben su caché en `/tmp` (`npm_config_cache=/tmp/.npm`, fijado en los Dockerfiles).
+- El código montado se puede escribir: es un bind mount, no la capa de la imagen.
+
+Si un cambio futuro hace que un servicio intente escribir en otro sitio, el log mostrará `EROFS` o `read-only file system`. La solución es añadir un `tmpfs`, no quitar `read_only`. Quitarlo exige una excepción documentada aquí.
+
 ### Health check de `mongodb`
 
 La imagen oficial de `mongo` arranca, al inicializar un volumen vacío, un `mongod` temporal que solo escucha en `127.0.0.1`, ejecuta `init.js` y lo para antes de arrancar el definitivo. Un `ping` a `localhost` responde también al temporal, y `mongodb` quedaría `healthy` antes de que existan los usuarios. Por eso el health check conecta a `$(hostname)`, la IP del contenedor, a la que solo responde el servidor definitivo.
@@ -78,5 +87,22 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml ps
 ```
 
 `ENV_DIR` sale de `infrastructure/.env`. Si falta, Compose se para con el mensaje `Falta ENV_DIR`.
+
+Con un volumen vacío, `up -d --wait` deja `mongodb`, `backend` y `frontend` en `healthy` y `migrate` en `exited (0)` en unos 30 segundos.
+
+### Comprobar
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml ps -a   # migrate: Exited (0)
+curl http://127.0.0.1:5173/api/v1/health                                # {"status":"ok"}, a través del proxy de Vite
+docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps migrate status
+```
+
+- Los cambios en `backend/src` y `frontend/src` se recargan sin reconstruir. `tsx watch` reinicia el proceso dentro del contenedor y Vite recarga la página.
+- Hay que reconstruir (`up -d --build`) solo si cambian `package.json`, el lockfile o el `Dockerfile`. Si cambian las dependencias, hay que borrar además el volumen anónimo de `node_modules`, que conserva las de la imagen anterior: `up -d --build --renew-anon-volumes <servicio>`.
+
+### Problemas conocidos
+
+- **`localhost:5173` no muestra el stack.** Compose publica los puertos solo en `127.0.0.1` (IPv4). Si otro proceso escucha en `[::1]:5173`, por ejemplo un `vite` lanzado fuera de Docker, un navegador que resuelva `localhost` a IPv6 llega a ese proceso y no al contenedor. Se comprueba con `ss -ltnp | grep 5173`.
 
 Para borrar los datos de desarrollo hay que bajar el stack con `down -v`, que elimina el volumen `mongo-data`. Hace falta, por ejemplo, para regenerar los ficheros de entorno. No se hace nunca sin confirmación humana.
