@@ -60,3 +60,7 @@ Con `app` y `data` internas, `backend` no tiene salida a Internet. Se comprobó 
 | H4 (BE-F3: login, cookies y CSRF) | `POST /api/v1/auth/login` con su límite de tasa | `verify-edge` activa REQ-I02. Se comprueban las cookies `__Secure-` y `__Host-` (INF-7, parte B) |
 | H5 (FE-F4: tests en `frontend/e2e/`) | Los tests de Playwright y su configuración para confiar en la CA interna o ignorar errores de certificado, solo en E2E (§6.3) | Playwright corre dentro de `make e2e`. REQ-C06: ninguna violación de CSP en consola (V-01). Si `style-src` falla, se reporta antes de tocar la CSP; nunca `'unsafe-inline'` en `script-src`. Se comprobará si Chromium necesita librerías del sistema que no tiene el devcontainer |
 | H6 (BE-F4: CLI `invite-user`) | El subcomando en la imagen `prod` (`node dist/cli/index.js invite-user <email>`) | `make e2e` genera la invitación y pasa `E2E_INVITE_URL`, `E2E_INVITE_EMAIL` y `E2E_USER_PASSWORD` a Playwright (S-12) |
+
+### Descarga de Chromium en el devcontainer
+
+Comprobado el 2026-12-08 con `@playwright/test` 1.65.1: `npx playwright install chromium` falla en el devcontainer. `cdn.playwright.dev` responde con una redirección 307 a `storage.googleapis.com` (Chrome for Testing), que no está en `.devcontainer/egress/allowlist.txt`, y el proxy de salida la rechaza (`ERR_ACCESS_DENIED`). Hasta que una persona decida (ampliar la lista con aprobación, S-25, u otra vía), Playwright no puede correr en el devcontainer. En CI no afecta, porque los runners tienen salida directa.
