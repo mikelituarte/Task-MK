@@ -96,6 +96,54 @@ SH_PACKAGES = run_packages() { \
   printf '\nResumen:\n'; printf '  %s\n' "$${summary[@]}"; \
   return "$$status"; }
 
+# --- E2E (fase 7; §6.3) ----------------------------------------------------------
+# Proyecto desechable taskmk-e2e (S-01). El proyecto, los ficheros de Compose y
+# ENV_DIR se fijan aquí y no se heredan del entorno (COMPOSE_FILE, ENV_DIR…), para
+# que make e2e nunca toque el proyecto taskmk de desarrollo.
+E2E_PROJECT := taskmk-e2e
+E2E_BASE_URL := https://localhost
+
+SH_E2E = e2e_compose() { \
+  env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME -u COMPOSE_PROFILES \
+    ENV_DIR=./env/e2e IMAGE_TAG="$${IMAGE_TAG:-e2e}" \
+    docker compose -p $(E2E_PROJECT) --env-file infrastructure/env/e2e/compose.env \
+      -f infrastructure/docker-compose.yml -f infrastructure/docker-compose.e2e.yml \
+      --project-directory infrastructure "$$@"; }; \
+  e2e_cleanup() { \
+    local status=$$?; trap - EXIT; set +e; \
+    if (( status != 0 )); then \
+      printf '\n==> make e2e falló (código %s). Estado y logs de %s:\n' "$$status" $(E2E_PROJECT) >&2; \
+      e2e_compose ps -a >&2; e2e_compose logs --no-color --tail=200 >&2; \
+    fi; \
+    printf '\n==> down -v del proyecto %s\n' $(E2E_PROJECT); \
+    e2e_compose down -v --remove-orphans || { printf 'make e2e: falló down -v de %s\n' $(E2E_PROJECT) >&2; (( status != 0 )) || status=1; }; \
+    exit "$$status"; }; \
+  run_e2e() { \
+    local f missing=0 pw_status=0 edge_status=0; \
+    for f in backend.env mongodb.env migrate.env compose.env; do [[ -f "infrastructure/env/e2e/$$f" ]] || missing=1; done; \
+    if (( missing )); then printf '==> faltan ficheros en infrastructure/env/e2e: make env-init\n'; infrastructure/scripts/env-init; fi; \
+    trap e2e_cleanup EXIT; \
+    printf '==> Proyecto %s: se borran restos de una ejecución anterior\n' $(E2E_PROJECT); \
+    e2e_compose down -v --remove-orphans; \
+    if [[ "$${E2E_NO_BUILD:-}" == 1 ]]; then printf '==> E2E_NO_BUILD=1: se usan las imágenes ya cargadas\n'; \
+    else printf '==> Build de los targets prod\n'; e2e_compose build; fi; \
+    printf '==> up --wait\n'; \
+    e2e_compose up -d --no-build --wait --wait-timeout 300; \
+    printf '\nAVISO: invitación por CLI omitida: invite-user llega con BE-F4 (H6). Sin E2E_INVITE_*.\n' >&2; \
+    if [[ -n "$$(find frontend/e2e -type f \( -name '*.spec.*' -o -name '*.test.*' \) -print -quit 2>/dev/null)" ]]; then \
+      printf '\n==> Playwright contra %s\n' $(E2E_BASE_URL); \
+      require_node26; \
+      install_deps frontend $(call shq,$(FRONTEND_INSTALL_SCRIPTS)); \
+      (cd frontend && npx --no playwright install chromium && E2E_BASE_URL=$(E2E_BASE_URL) npm run test:e2e) || pw_status=$$?; \
+    else \
+      printf '\nAVISO: no hay tests en frontend/e2e/: Playwright omitido (llegan con FE-F4, H5).\n' >&2; \
+    fi; \
+    printf '\n==> verify-edge\n'; \
+    VERIFY_EDGE_PROJECT=$(E2E_PROJECT) infrastructure/scripts/verify-edge || edge_status=$$?; \
+    (( pw_status == 0 )) || printf 'make e2e: Playwright falló (código %s)\n' "$$pw_status" >&2; \
+    (( edge_status == 0 )) || printf 'make e2e: verify-edge falló (código %s)\n' "$$edge_status" >&2; \
+    (( pw_status == 0 && edge_status == 0 )); }
+
 # Prólogo de cada receta: nombre del objetivo, raíz del repositorio y funciones.
 SH = target=$@; cd $(call shq,$(ROOT)); \
   $(SH_DIE); $(SH_PRODUCTION); $(SH_GUARD); $(SH_CONFIRM); $(SH_COMPOSE); \
@@ -144,9 +192,10 @@ check: ## lint, typecheck y test de backend y frontend con el Node local
 test: ## Tests de backend y frontend con el Node local
 	@$(SH); run_packages test
 
-e2e: ## Secuencia E2E contra las imágenes de producción (fase 7). Aborta en producción
+e2e: ## E2E contra las imágenes prod en el proyecto taskmk-e2e (lo borra al terminar). Aborta en producción
 	@$(SH); guard_not_production; \
-	not_available 7
+	$(SH_E2E); \
+	run_e2e
 
 # --- Migraciones ---------------------------------------------------------------
 
