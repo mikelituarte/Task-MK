@@ -65,7 +65,9 @@ Si añades una variable secreta a un ejemplo, `env-init` falla hasta que se le e
 | `ENV_DIR` | `./env` | `./env/e2e` | `/etc/taskmk` | `infrastructure/.env`, `env/e2e/compose.env` o `/opt/taskmk/infrastructure/.env` |
 | `DOMAIN` | No se usa | `localhost` | Dominio dedicado | Ídem |
 
-`docker-compose.dev.yml` aplica esta regla (ver [`stack.md`](stack.md)); los overrides de `e2e` y `prod` llegan en la fase 7.
+`docker-compose.dev.yml`, `docker-compose.e2e.yml` y `docker-compose.prod.yml` aplican esta regla (ver [`stack.md`](stack.md)).
+
+En E2E, `DOMAIN` y `ACME_EMAIL` no salen de `env/e2e/compose.env`: el override los fija a `localhost` y a un email de relleno, y `make e2e` fija `ENV_DIR=./env/e2e` e `IMAGE_TAG=e2e` (si no se define otra). De `compose.env` solo se usa `GHCR_OWNER`, para nombrar las imágenes locales.
 
 ## Agentes
 
