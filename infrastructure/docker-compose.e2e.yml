@@ -1,0 +1,105 @@
+# Override de E2E (plan-infrastructure, fase 7, tarea 3; §3.6 y §6.3).
+# Se usa con make e2e, que lo levanta como proyecto taskmk-e2e con
+# --env-file env/e2e/compose.env (ENV_DIR=./env/e2e, S-01).
+# - Imágenes prod construidas en local, con la nomenclatura de GHCR y una etiqueta local.
+# - proxy (Caddy) en https://localhost con su CA interna (V-08), solo en 127.0.0.1:443 (S-02).
+# - migrate automático antes de backend, con las migraciones de la imagen (S-02).
+# - Redes app y data internas, como en prod (C-21).
+# Nunca toca el proyecto taskmk de desarrollo: otro nombre, otros volúmenes.
+
+# Prevalece sobre `name: taskmk` de la base; make e2e pasa además -p taskmk-e2e.
+name: taskmk-e2e
+
+services:
+  backend:
+    build:
+      context: ../backend
+      target: prod
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/taskmk-backend:${IMAGE_TAG:?Falta IMAGE_TAG}
+    environment:
+      # Regla de precedencia S-03: estas cuatro no van en backend.env.
+      NODE_ENV: production
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "2"
+      APP_URL: https://localhost
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ../frontend
+      target: prod
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/taskmk-frontend:${IMAGE_TAG:?Falta IMAGE_TAG}
+    # El health check (GET / en 8080) lo define la imagen prod.
+
+  migrate:
+    build: ./mongodb
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/taskmk-migrate:${IMAGE_TAG:?Falta IMAGE_TAG}
+    env_file:
+      - ${ENV_DIR:?Falta ENV_DIR; ver docs/infrastructure/environment.md}/migrate.env
+    networks:
+      - data
+    restart: "no"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    # Sin volúmenes: usa las migraciones copiadas en la imagen (S-02).
+    # Restricciones de §3.7, repetidas aquí porque migrate no está en la base (C-09).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+
+  proxy:
+    # La misma imagen que en prod (ver docs/infrastructure/stack.md).
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      # Valores fijos: E2E nunca usa el dominio ni el email reales. Con localhost,
+      # Caddy no contacta con ACME y emite el certificado con su CA interna.
+      DOMAIN: localhost
+      ACME_EMAIL: e2e@example.com
+    ports:
+      - "127.0.0.1:443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      # El mismo que en prod: API de administración interna (C-13).
+      test: ["CMD", "wget", "-q", "-Y", "off", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    # Restricciones de §3.7 (C-09).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+
+networks:
+  app:
+    internal: true
+  data:
+    internal: true
+
+volumes:
+  caddy-data: {}
+  caddy-config: {}
