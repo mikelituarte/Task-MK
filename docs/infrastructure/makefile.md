@@ -14,7 +14,7 @@ El `Makefile` de la raíz es el punto de entrada único para personas, agentes y
 | `make logs [s=<servicio>]` | Últimas 200 líneas de un servicio o de todos. No sigue la salida (`-f`), para no bloquear a un agente | Sí | Sí | Sí |
 | `make check` | `lint`, `typecheck` y `test` de `backend` y `frontend` | Sí | No aplica | Sí |
 | `make test` | `test` de `backend` y `frontend` | Sí | No aplica | Sí |
-| `make e2e` | Secuencia E2E contra las imágenes de producción. **Llega en la fase 7**: hoy aborta | Sí | **Aborta** | Sí |
+| `make e2e` | E2E contra las imágenes `prod` en el proyecto desechable `taskmk-e2e`: build, `up --wait`, Playwright, `verify-edge` y `down -v` de ese proyecto (ver [`e2e.md`](e2e.md)). Con `E2E_NO_BUILD=1` no construye | Sí | **Aborta** | Sí |
 | `make migrate` | Aplica las migraciones pendientes | Sí | **Aborta** | Sí |
 | `make migrate-status` | Estado de las migraciones | Sí | Sí | Sí |
 | `make migrate-create n=<nombre>` | Crea una migración, con tu uid y tu gid | Sí | **Aborta** | Sí |
@@ -34,7 +34,8 @@ El `Makefile` de la raíz es el punto de entrada único para personas, agentes y
 
 - **En local:** `-f infrastructure/docker-compose.yml -f infrastructure/docker-compose.dev.yml --project-directory infrastructure`. `ENV_DIR` y el resto de variables salen de `infrastructure/.env`. Si falta ese fichero y `ENV_DIR` no está definida, el comando aborta y pide `make env-init`.
 - **En el VPS:** si `COMPOSE_FILE` está definida, se respeta y el `Makefile` no añade `-f` (S-05).
-- El `Makefile` no fija el nombre del proyecto ni `ENV_DIR`. Se aplica la precedencia normal de Compose: el entorno prevalece sobre `name: taskmk` y sobre `infrastructure/.env`. Así se puede probar en un proyecto desechable sin tocar el de desarrollo (ver [Probar en un proyecto aparte](#probar-en-un-proyecto-aparte)).
+- **En `make e2e`:** `-p taskmk-e2e --env-file infrastructure/env/e2e/compose.env -f infrastructure/docker-compose.yml -f infrastructure/docker-compose.e2e.yml --project-directory infrastructure`, con `ENV_DIR=./env/e2e`. Ignora `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` y `COMPOSE_PROFILES` del entorno, para no tocar nunca el proyecto `taskmk` (S-01, ver [`e2e.md`](e2e.md)).
+- Salvo en `make e2e`, el `Makefile` no fija el nombre del proyecto ni `ENV_DIR`. Se aplica la precedencia normal de Compose: el entorno prevalece sobre `name: taskmk` y sobre `infrastructure/.env`. Así se puede probar en un proyecto desechable sin tocar el de desarrollo (ver [Probar en un proyecto aparte](#probar-en-un-proyecto-aparte)).
 - Las órdenes de `migrate` llevan `--profile tools`. En `dev` no cambia nada; en producción, `migrate` está en ese perfil (fase 7).
 - El `Makefile` se puede ejecutar desde cualquier directorio (`make -C <repo>` o `make -f <repo>/Makefile`): cada receta empieza en la raíz del repositorio.
 
@@ -113,7 +114,6 @@ Se comprueban **antes** de tocar Docker o cualquier fichero. Si una guarda abort
 
 | Comando | Fase | Hoy |
 |---|---|---|
-| `make e2e` | 7 | Guarda de producción y luego aborta: `todavía no está disponible: llega en la fase 7…` |
 | `make backup` | 9 | Aborta con el mismo mensaje (fase 9) |
 | `make restore f=…` | 9 | Valida `f`, pide la confirmación y luego aborta (fase 9) |
 | `make prod-deploy` | 10 | Guardas de `TASKMK_ENV` e `IMAGE_TAG` y luego aborta (fase 10) |

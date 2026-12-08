@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# verify-edge — comprobaciones de la cadena real Caddy → nginx → backend en E2E
+# (plan-infrastructure, fase 7, tarea 5; S-13). Lo ejecuta make e2e después de
+# Playwright, porque REQ-I02 agota el límite de tasa de /auth/login.
+#
+#   REQ-C05  index.html y un asset: CSP, nosniff, Referrer-Policy, HSTS,
+#            Permissions-Policy y sin Server.
+#   REQ-C04  con Origin ajeno no aparece ninguna Access-Control-Allow-*.
+#   SEC-038  /api/v1/health responde {"status":"ok"} sin campo db.
+#   §7.2     cada cabecera llega una sola vez, también en /api (helmet + Caddy).
+#   §7.1     /health no devuelve el JSON interno del backend.
+#   §7.3     el puerto 80 no está publicado en E2E.
+#   REQ-I02  429 en /api/v1/auth/login con X-Forwarded-For variable, e IP real
+#            en los logs de backend. Se omite con aviso mientras no exista la ruta.
+#
+# TLS: verifica el certificado con la CA raíz interna de Caddy, leída del
+# contenedor proxy; nunca desactiva la verificación.
+#
+# No imprime secretos: ni cuerpos de respuesta del login, ni cookies, ni logs.
+# Termina con 1 si alguna comprobación falla.
+#
+# Uso: infrastructure/scripts/verify-edge
+# Variables: VERIFY_EDGE_PROJECT (por defecto taskmk-e2e).
+
+set -euo pipefail
+umask 077
+
+readonly PROJECT="${VERIFY_EDGE_PROJECT:-taskmk-e2e}"
+readonly HOST='localhost'
+readonly BASE_URL="https://$HOST"
+readonly CA_PATH='/data/caddy/pki/authorities/local/root.crt'
+
+readonly EXPECTED_CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+readonly EXPECTED_HSTS='max-age=31536000; includeSubDomains'
+readonly EXPECTED_PERMISSIONS='camera=(), microphone=(), geolocation=()'
+
+# Rangos de documentación (RFC 5737): nunca son la IP real del cliente.
+readonly SPOOFED_PREFIX='203.0.113.'
+
+failures=0
+warnings=0
+
+ok() { printf '  OK    %s\n' "$*"; }
+fail() {
+  printf '  FALLO %s\n' "$*" >&2
+  failures=$((failures + 1))
+}
+warn() {
+  printf '  AVISO %s\n' "$*" >&2
+  warnings=$((warnings + 1))
+}
+die() {
+  printf 'verify-edge: error: %s\n' "$*" >&2
+  exit 1
+}
+section() { printf '\n== %s\n' "$*"; }
+
+for cmd in docker curl jq; do
+  command -v "$cmd" >/dev/null 2>&1 || die "falta $cmd."
+done
+[[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "VERIFY_EDGE_PROJECT no válido."
+
+# Contenedor de un servicio del proyecto, por etiquetas de Compose.
+container_of() {
+  local id
+  id="$(docker ps -q \
+    --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.service=$1")"
+  [[ -n "$id" && "$id" != *$'\n'* ]] || return 1
+  printf '%s' "$id"
+}
+
+TMP="$(mktemp -d)"
+readonly TMP
+trap 'rm -rf -- "$TMP"' EXIT
+
+PROXY="$(container_of proxy)" || die "no hay un contenedor proxy en marcha en el proyecto $PROJECT."
+BACKEND="$(container_of backend)" || die "no hay un contenedor backend en marcha en el proyecto $PROJECT."
+
+# CA raíz interna de Caddy: es pública (certificado, no clave).
+docker exec "$PROXY" cat "$CA_PATH" >"$TMP/root.crt" 2>/dev/null ||
+  die "no se pudo leer la CA interna de Caddy ($CA_PATH). ¿DOMAIN es localhost?"
+grep -q 'BEGIN CERTIFICATE' "$TMP/root.crt" || die "la CA interna de Caddy no es un certificado PEM."
+
+# curl contra la cadena real: CA de Caddy, sin proxy de salida, sin seguir
+# redirecciones ni reintentar (curl --retry repetiría los 429). Guarda cabeceras
+# y cuerpo en ficheros y devuelve el estado.
+#   request NOMBRE RUTA [opciones de curl...]
+request() {
+  local name="$1" path="$2"
+  shift 2
+  curl --silent --show-error --noproxy '*' --cacert "$TMP/root.crt" \
+    --max-time 10 \
+    --dump-header "$TMP/$name.headers" --output "$TMP/$name.body" \
+    --write-out '%{http_code}' "$@" "$BASE_URL$path"
+}
+
+# Valores de una cabecera (sin distinguir mayúsculas), uno por línea.
+header_values() {
+  local file="$1" name="$2"
+  awk -v n="$(tr '[:upper:]' '[:lower:]' <<<"$name")" '
+    BEGIN { FS = ":" }
+    { sub(/\r$/, "") }
+    tolower($1) == n { v = substr($0, length($1) + 2); sub(/^[ \t]+/, "", v); print v }
+  ' "$file"
+}
+
+header_count() {
+  header_values "$1" "$2" | wc -l | tr -d ' '
+}
+
+# Comprueba que NOMBRE aparece una sola vez con el valor esperado.
+expect_header() {
+  local label="$1" file="$2" name="$3" expected="$4" count value
+  count="$(header_count "$file" "$name")"
+  if [[ "$count" != 1 ]]; then
+    fail "$label: $name aparece $count veces (se espera 1)."
+    return
+  fi
+  value="$(header_values "$file" "$name")"
+  if [[ "$value" == "$expected" ]]; then
+    ok "$label: $name"
+  else
+    fail "$label: $name = '$value' (se espera '$expected')."
+  fi
+}
+
+expect_no_header() {
+  local label="$1" file="$2" name="$3"
+  if [[ "$(header_count "$file" "$name")" == 0 ]]; then
+    ok "$label: sin $name"
+  else
+    fail "$label: aparece $name."
+  fi
+}
+
+# Ninguna cabecera repetida (Set-Cookie puede repetirse por definición).
+expect_unique_headers() {
+  local label="$1" file="$2" dups
+  dups="$(awk 'BEGIN { FS = ":" } NR > 1 && /:/ { print tolower($1) }' "$file" |
+    grep -vx 'set-cookie' | sort | uniq -d | paste -sd ' ' -)"
+  if [[ -z "$dups" ]]; then
+    ok "$label: ninguna cabecera repetida"
+  else
+    fail "$label: cabeceras repetidas: $dups."
+  fi
+}
+
+expect_status() {
+  local label="$1" got="$2" expected="$3"
+  if [[ "$got" == "$expected" ]]; then
+    ok "$label: HTTP $got"
+  else
+    fail "$label: HTTP $got (se espera $expected)."
+  fi
+}
+
+# Cabeceras de seguridad de Caddy (REQ-C05) más unicidad (§7.2).
+check_security_headers() {
+  local label="$1" file="$2"
+  expect_header "$label" "$file" Content-Security-Policy "$EXPECTED_CSP"
+  expect_header "$label" "$file" Strict-Transport-Security "$EXPECTED_HSTS"
+  expect_header "$label" "$file" X-Content-Type-Options nosniff
+  expect_header "$label" "$file" Referrer-Policy same-origin
+  expect_header "$label" "$file" Permissions-Policy "$EXPECTED_PERMISSIONS"
+  expect_no_header "$label" "$file" Server
+  expect_unique_headers "$label" "$file"
+}
+
+expect_no_cors() {
+  local label="$1" file="$2"
+  if grep -qi '^access-control-allow-' "$file"; then
+    fail "$label: aparece alguna cabecera Access-Control-Allow-*."
+  else
+    ok "$label: sin Access-Control-Allow-*"
+  fi
+}
+
+printf 'verify-edge: proyecto %s, %s (CA interna de Caddy)\n' "$PROJECT" "$BASE_URL"
+
+# --- REQ-C05: index.html y un asset --------------------------------------------
+section 'REQ-C05: cabeceras de la SPA'
+status="$(request index / --retry 5 --retry-connrefused --retry-delay 2)" || die "no se pudo conectar con $BASE_URL (¿certificado o proxy caídos?)."
+expect_status 'index.html' "$status" 200
+check_security_headers 'index.html' "$TMP/index.headers"
+
+asset="$(grep -oE '/assets/[A-Za-z0-9._-]+\.js' "$TMP/index.body" | head -n 1 || true)"
+if [[ -z "$asset" ]]; then
+  fail 'asset: index.html no referencia ningún /assets/*.js.'
+else
+  status="$(request asset "$asset" -H 'Accept-Encoding: gzip')"
+  expect_status "asset $asset" "$status" 200
+  check_security_headers 'asset' "$TMP/asset.headers"
+fi
+
+# --- SEC-038 y REQ-C04 en /api/v1/health -------------------------------------------
+section 'SEC-038 y REQ-C04: /api/v1/health'
+status="$(request api-health /api/v1/health -H 'Origin: https://evil.example')"
+expect_status '/api/v1/health' "$status" 200
+if jq -e '. == {"status": "ok"}' "$TMP/api-health.body" >/dev/null 2>&1; then
+  ok '/api/v1/health: {"status":"ok"} sin db'
+else
+  fail '/api/v1/health: el cuerpo no es exactamente {"status":"ok"}.'
+fi
+check_security_headers '/api/v1/health' "$TMP/api-health.headers"
+expect_no_cors '/api/v1/health con Origin ajeno' "$TMP/api-health.headers"
+
+status="$(request api-preflight /api/v1/health -X OPTIONS \
+  -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: content-type, x-csrf-token')"
+expect_no_cors "preflight OPTIONS con Origin ajeno (HTTP $status)" "$TMP/api-preflight.headers"
+
+# Un error de la API también pasa por helmet y por Caddy.
+status="$(request api-404 /api/v1/verify-edge-no-existe)"
+expect_status '/api/v1/<inexistente>' "$status" 404
+expect_unique_headers '/api/v1/<inexistente>' "$TMP/api-404.headers"
+expect_header '/api/v1/<inexistente>' "$TMP/api-404.headers" Content-Security-Policy "$EXPECTED_CSP"
+
+# --- /health no es accesible desde fuera ----------------------------------------
+section '/health sin el JSON interno'
+status="$(request health /health)"
+if grep -q '"db"' "$TMP/health.body" || jq -e 'has("status")' "$TMP/health.body" >/dev/null 2>&1; then
+  fail "/health devuelve el JSON interno del backend (HTTP $status)."
+elif [[ "$(header_values "$TMP/health.headers" Content-Type)" == text/html* ]]; then
+  ok "/health: HTTP $status con index.html de la SPA, no el health check interno"
+else
+  fail "/health: HTTP $status con un Content-Type inesperado."
+fi
+
+# --- Puerto 80 no publicado ---------------------------------------------------
+section 'Puerto 80 no publicado en E2E'
+if [[ -n "$(docker port "$PROXY" 80/tcp 2>/dev/null)" ]]; then
+  fail 'proxy publica el puerto 80.'
+else
+  ok 'proxy no publica el puerto 80'
+fi
+if curl --silent --noproxy '*' --max-time 5 --output /dev/null "http://$HOST/" 2>/dev/null; then
+  fail "http://$HOST responde: algo escucha en el puerto 80."
+else
+  ok "http://$HOST no responde"
+fi
+
+# --- REQ-I02: límite de tasa con X-Forwarded-For falsificado ---------------------
+section 'REQ-I02: 429 en /api/v1/auth/login e IP real en los logs'
+login_status="$(request login-probe /api/v1/auth/login -X POST \
+  -H 'Content-Type: application/json' --data '{}')"
+if [[ "$login_status" == 404 ]]; then
+  warn 'REQ-I02 omitido: /api/v1/auth/login todavía no existe (llega con BE-F3, INF-7 parte B).'
+else
+  since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  got_429=0
+  for i in $(seq 1 15); do
+    status="$(request login-$i /api/v1/auth/login -X POST \
+      -H 'Content-Type: application/json' \
+      -H "X-Forwarded-For: $SPOOFED_PREFIX$i" \
+      --data '{"email":"verify-edge@example.com","password":"verify-edge-no-es-una-clave"}')"
+    if [[ "$status" == 429 ]]; then
+      got_429=1
+      break
+    fi
+  done
+  if ((got_429)); then
+    ok "429 tras $i intentos con X-Forwarded-For distinto en cada uno"
+  else
+    fail 'no se alcanzó el 429 en 15 intentos: el límite usa una IP que controla el cliente.'
+  fi
+
+  # IP real: la del lado host de la red edge, que es como Caddy ve la conexión.
+  real_ip="$(docker inspect "$PROXY" --format '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}')"
+  logs="$(docker logs --since "$since" "$BACKEND" 2>&1 || true)"
+  if grep -qF "$SPOOFED_PREFIX" <<<"$logs"; then
+    fail 'los logs de backend contienen la IP falsificada de X-Forwarded-For.'
+  else
+    ok 'los logs de backend no contienen la IP falsificada'
+  fi
+  found_real=0
+  for ip in $real_ip; do
+    grep -qF "\"$ip\"" <<<"$logs" && found_real=1
+  done
+  if ((found_real)); then
+    ok 'los logs de backend contienen la IP real del cliente'
+  else
+    fail "los logs de backend no contienen la IP real del cliente ($real_ip)."
+  fi
+fi
+
+# --- Resumen -------------------------------------------------------------------
+printf '\nverify-edge: %d fallos, %d avisos.\n' "$failures" "$warnings"
+((failures == 0))
