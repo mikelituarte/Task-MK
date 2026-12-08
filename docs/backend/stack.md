@@ -55,9 +55,7 @@ Decisiones del 2026-12-06:
 
 ### Avisos conocidos de `npm audit`
 
-| Paquete | Gravedad | Alcance | Estado |
-|---|---|---|---|
-| `minimatch` 11.0.9 ([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)) | Baja | Solo desarrollo: transitiva de `eslint` y `typescript-eslint` | La corrección (11.0.10) se publicó el 2026-11-30 y no cumplía los 7 días al generar el lockfile. Se actualiza en el siguiente cambio de dependencias |
+Ninguno: `npm audit` no encuentra vulnerabilidades (2026-12-08). El aviso de `minimatch` 11.0.9 ([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w), solo desarrollo) se cerró al actualizar a 11.0.10 con Dependabot (#12).
 
 ## Instalación: `--ignore-scripts` y lista explícita (D-11)
 
