@@ -1,6 +1,7 @@
+import type { AccessSession } from '#src/shared/application/SessionTokens.js';
 import type { Id } from '#src/shared/domain/types.js';
 
-/** Usuario autenticado de la petición. Lo fija la lectura de sesión (F3). */
+/** Usuario autenticado de la petición. Lo fija la lectura de sesión. */
 export interface RequestActor {
   userId: Id;
 }
@@ -18,5 +19,7 @@ declare module 'express-serve-static-core' {
     requestId: string;
     validated: ValidatedInput;
     actor?: RequestActor;
+    /** Sesión del access token válido, si lo hay (lectura no bloqueante). */
+    session?: AccessSession;
   }
 }

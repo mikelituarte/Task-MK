@@ -1,5 +1,5 @@
 import cookieParser from 'cookie-parser';
-import express, { type Express } from 'express';
+import express, { type Express, type Request, type RequestHandler } from 'express';
 
 import type { Clock } from '#src/shared/application/Clock.js';
 import type { SecurityEventLogger } from '#src/shared/application/SecurityEventLogger.js';
@@ -25,6 +25,10 @@ export interface AppDependencies {
   /** Módulos de la API (auth, projects, tasks…), compuestos en su `index.ts`. */
   modules: readonly RouteModule[];
   guards: RouteGuards;
+  /** Lectura no bloqueante de la sesión desde el access token (la aporta `auth`). */
+  sessionReader?: RequestHandler;
+  /** Peticiones que no cuentan para el límite general porque tienen el suyo (refresh, D-45). */
+  generalRateLimitExempt?: (req: Request) => boolean;
 }
 
 /** Todos los módulos de rutas, incluidos los health checks. */
@@ -55,8 +59,11 @@ export const createApp = (deps: AppDependencies): Express => {
   app.use(cookieParser());
   // Health checks, antes de cualquier límite de tasa (D-45).
   app.use(buildRouter(modules, deps.guards, (route) => route.rateLimit === 'none'));
-  // F3: lectura no bloqueante de la sesión desde el access token.
-  app.use(createGeneralRateLimit(deps.rateLimits, httpDeps));
+  // Lectura no bloqueante de la sesión, antes del límite general (por usuario con sesión).
+  if (deps.sessionReader !== undefined) {
+    app.use(deps.sessionReader);
+  }
+  app.use(createGeneralRateLimit(deps.rateLimits, httpDeps, deps.generalRateLimitExempt));
   app.use(buildRouter(modules, deps.guards, (route) => route.rateLimit !== 'none'));
   app.use(notFound);
   app.use(errorHandler);

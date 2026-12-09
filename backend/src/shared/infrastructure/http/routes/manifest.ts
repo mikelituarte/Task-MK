@@ -26,6 +26,8 @@ export type RateLimitPolicy = 'none' | 'general' | SpecificRateLimit;
 /** Estado esperado por columna de la matriz de autorización (plan-backend §7). */
 export interface MatrixRow {
   anonymous: number;
+  /** Cualquier usuario autenticado, en rutas sin escenario de proyecto (`auth`, `GET /invitations`). */
+  user?: number;
   outsider?: number;
   member?: number;
   owner?: number;
@@ -55,7 +57,8 @@ export interface RouteModule {
 export interface RouteGuards {
   authenticate?: RequestHandler;
   csrf?: Partial<Record<Exclude<CsrfRequirement, 'none'>, RequestHandler>>;
-  limiters?: Partial<Record<SpecificRateLimit, RequestHandler>>;
+  /** Un límite puede ser una cadena de middlewares (por ejemplo, resolver la clave y limitar). */
+  limiters?: Partial<Record<SpecificRateLimit, RequestHandler | readonly RequestHandler[]>>;
 }
 
 export const JSON_BODY_LIMIT = '100kb';
@@ -65,31 +68,24 @@ const jsonBody = express.json({ limit: JSON_BODY_LIMIT, type: 'application/json'
 const describe = (route: RouteDefinition): string => `${route.method.toUpperCase()} ${route.path}`;
 
 /**
- * Cadena por ruta (plan-backend §3.7): autenticación → CSRF → límite específico →
- * `express.json` → validación → controller. Si una ruta pide un guard que no existe,
- * falla al construir: nunca se monta una ruta sin su protección.
+ * Cadena por ruta (plan-backend §3.7):
+ * - con sesión: autenticación → CSRF → límite específico → `express.json` → validación → controller;
+ * - sin sesión (login, register, refresh…): límite específico → CSRF → … El límite va primero
+ *   (F3, tarea 9): así cuentan también los intentos sin token CSRF válido.
+ * Si una ruta pide un guard que no existe, falla al construir: nunca se monta una ruta sin su
+ * protección.
  */
 const chainFor = (route: RouteDefinition, guards: RouteGuards): RequestHandler[] => {
   const chain: RequestHandler[] = [];
+  const limiter = limiterFor(route, guards);
+  const csrf = csrfFor(route, guards);
   if (route.auth === 'session') {
     if (guards.authenticate === undefined) {
       throw new Error(`${describe(route)}: falta el guard de autenticación`);
     }
-    chain.push(guards.authenticate);
-  }
-  if (route.csrf !== 'none') {
-    const csrf = guards.csrf?.[route.csrf];
-    if (csrf === undefined) {
-      throw new Error(`${describe(route)}: falta el guard de CSRF "${route.csrf}"`);
-    }
-    chain.push(csrf);
-  }
-  if (route.rateLimit !== 'none' && route.rateLimit !== 'general') {
-    const limiter = guards.limiters?.[route.rateLimit];
-    if (limiter === undefined) {
-      throw new Error(`${describe(route)}: falta el límite "${route.rateLimit}"`);
-    }
-    chain.push(limiter);
+    chain.push(guards.authenticate, ...csrf, ...limiter);
+  } else {
+    chain.push(...limiter, ...csrf);
   }
   if (route.jsonBody === true) {
     chain.push(jsonBody);
@@ -99,6 +95,28 @@ const chainFor = (route: RouteDefinition, guards: RouteGuards): RequestHandler[]
   }
   chain.push(route.handler);
   return chain;
+};
+
+const csrfFor = (route: RouteDefinition, guards: RouteGuards): RequestHandler[] => {
+  if (route.csrf === 'none') {
+    return [];
+  }
+  const csrf = guards.csrf?.[route.csrf];
+  if (csrf === undefined) {
+    throw new Error(`${describe(route)}: falta el guard de CSRF "${route.csrf}"`);
+  }
+  return [csrf];
+};
+
+const limiterFor = (route: RouteDefinition, guards: RouteGuards): RequestHandler[] => {
+  if (route.rateLimit === 'none' || route.rateLimit === 'general') {
+    return [];
+  }
+  const limiter = guards.limiters?.[route.rateLimit];
+  if (limiter === undefined) {
+    throw new Error(`${describe(route)}: falta el límite "${route.rateLimit}"`);
+  }
+  return typeof limiter === 'function' ? [limiter] : [...limiter];
 };
 
 /** Construye un router con las rutas de los módulos que cumplen `include`. */
