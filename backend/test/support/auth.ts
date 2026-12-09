@@ -5,7 +5,7 @@ import request from 'supertest';
 
 import { createApp } from '#src/app.js';
 import type { PasswordHasher } from '#src/modules/auth/domain/ports.js';
-import { createAuthModule, type AuthModule } from '#src/modules/auth/index.js';
+import { createAuthAdministration, createAuthModule, type AuthModule } from '#src/modules/auth/index.js';
 import { Argon2PasswordHasher } from '#src/modules/auth/infrastructure/security/Argon2PasswordHasher.js';
 import type { Clock } from '#src/shared/application/Clock.js';
 import { loadConfig, type AppConfig } from '#src/shared/infrastructure/config/config.js';
@@ -164,4 +164,33 @@ export const login = async (agent: Agent, user: Pick<TestUser, 'email' | 'passwo
     .send({ email: user.email, password: user.password })
     .expect(200);
   return (response.body as { csrfToken: string }).csrfToken;
+};
+
+export const ACCOUNT = {
+  register: '/api/v1/auth/register',
+  preview: '/api/v1/auth/register/preview',
+  password: '/api/v1/auth/password',
+  reset: '/api/v1/auth/password/reset',
+  revokeAll: '/api/v1/auth/sessions/revoke-all',
+} as const;
+
+/** Casos de uso del CLI sobre la base de datos de test, con un reloj y eventos propios. */
+export const testAdministration = (db: Db, clock: Clock = new MutableClock(), events = new RecordingSecurityEvents()) =>
+  createAuthAdministration({ db, config: TEST_CONFIG, clock, securityEvents: events });
+
+/** Token de un enlace `APP_URL/…#token=…`. */
+export const tokenFromLink = (link: string): string => {
+  const match = /#token=([A-Za-z0-9_-]{43})$/.exec(link);
+  if (match?.[1] === undefined) {
+    throw new Error('Enlace sin token');
+  }
+  return match[1];
+};
+
+let inviteSequence = 0;
+
+/** Email nuevo de `example.com` para cada alta de test. */
+export const newEmail = (prefix = 'alta'): string => {
+  inviteSequence += 1;
+  return `${prefix}${inviteSequence}-${new ObjectId().toHexString()}@example.com`;
 };

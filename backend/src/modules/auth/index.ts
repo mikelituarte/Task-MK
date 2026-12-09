@@ -1,21 +1,36 @@
 import type { Request, RequestHandler } from 'express';
 import type { Db } from 'mongodb';
 
+import {
+  DisableUser,
+  EnableUser,
+  IssueInviteLink,
+  IssuePasswordResetLink,
+  type AccountAdministrationDependencies,
+} from '#src/modules/auth/application/AccountAdministration.js';
+import { ChangePassword } from '#src/modules/auth/application/ChangePassword.js';
 import { GetCurrentUser } from '#src/modules/auth/application/GetCurrentUser.js';
 import { IssueCsrfToken } from '#src/modules/auth/application/IssueCsrfToken.js';
 import { LoginUser } from '#src/modules/auth/application/LoginUser.js';
 import { Logout } from '#src/modules/auth/application/Logout.js';
+import { PreviewInvite } from '#src/modules/auth/application/PreviewInvite.js';
 import { RefreshSession } from '#src/modules/auth/application/RefreshSession.js';
+import { RegisterUser } from '#src/modules/auth/application/RegisterUser.js';
+import { ResetPassword } from '#src/modules/auth/application/ResetPassword.js';
+import { RevokeAllSessions } from '#src/modules/auth/application/RevokeAllSessions.js';
 import { SessionIssuer, type SessionSettings } from '#src/modules/auth/application/SessionIssuer.js';
+import { PasswordPolicy } from '#src/modules/auth/domain/PasswordPolicy.js';
 import type { PasswordHasher } from '#src/modules/auth/domain/ports.js';
 import { AUTH_PATHS, createAuthRoutes } from '#src/modules/auth/infrastructure/http/authRoutes.js';
 import { SessionCookies } from '#src/modules/auth/infrastructure/http/cookies.js';
 import { SessionResolver } from '#src/modules/auth/infrastructure/http/SessionResolver.js';
+import { MongoAccountTokenRepository } from '#src/modules/auth/infrastructure/persistence/MongoAccountTokenRepository.js';
 import { MongoLoginThrottle } from '#src/modules/auth/infrastructure/persistence/MongoLoginThrottle.js';
 import { MongoRefreshTokenRepository } from '#src/modules/auth/infrastructure/persistence/MongoRefreshTokenRepository.js';
 import { MongoUserRepository } from '#src/modules/auth/infrastructure/persistence/MongoUserRepository.js';
 import { Argon2PasswordHasher } from '#src/modules/auth/infrastructure/security/Argon2PasswordHasher.js';
 import { CryptoOpaqueTokenGenerator } from '#src/modules/auth/infrastructure/security/CryptoOpaqueTokenGenerator.js';
+import { FileCommonPasswordList } from '#src/modules/auth/infrastructure/security/FileCommonPasswordList.js';
 import { HmacCsrfTokenService } from '#src/modules/auth/infrastructure/security/HmacCsrfTokenService.js';
 import { JwtTokenService } from '#src/modules/auth/infrastructure/security/JwtTokenService.js';
 import type { Clock } from '#src/shared/application/Clock.js';
@@ -81,6 +96,9 @@ export const createAuthModule = async (deps: AuthModuleDependencies): Promise<Au
   const tokens = new JwtTokenService(config.jwtAccessSecret, config.jwtAccessTtlSeconds, clock);
   const csrf = new HmacCsrfTokenService(config.csrfSecret, clock);
   const opaqueTokens = new CryptoOpaqueTokenGenerator();
+  const accountTokens = new MongoAccountTokenRepository(deps.db);
+  const policy = new PasswordPolicy(new FileCommonPasswordList());
+  const events = securityEvents;
   const cookies = new SessionCookies(config.cookieSecure);
   const resolver = new SessionResolver({ cookies, refreshTokens, opaqueTokens, tokens, clock });
 
@@ -100,6 +118,20 @@ export const createAuthModule = async (deps: AuthModuleDependencies): Promise<Au
       }),
       logout: new Logout({ refreshTokens, events: securityEvents, clock }),
       getCurrentUser: new GetCurrentUser(users),
+      register: new RegisterUser({ users, accountTokens, opaqueTokens, policy, hasher, sessions, events, clock }),
+      previewInvite: new PreviewInvite({ accountTokens, opaqueTokens, clock }),
+      changePassword: new ChangePassword({ users, refreshTokens, policy, hasher, events, clock }),
+      resetPassword: new ResetPassword({
+        users,
+        accountTokens,
+        opaqueTokens,
+        refreshTokens,
+        policy,
+        hasher,
+        events,
+        clock,
+      }),
+      revokeAllSessions: new RevokeAllSessions({ refreshTokens, events, clock }),
     },
     cookies,
     resolver,
@@ -168,5 +200,38 @@ export const createAuthModule = async (deps: AuthModuleDependencies): Promise<Au
     sessionReader: createSessionReader({ verifier: tokens, readAccessToken: (req) => cookies.read(req, 'access') }),
     generalRateLimitExempt: (req) =>
       req.method === 'POST' && req.path === AUTH_PATHS.refresh && cookies.read(req, 'refresh') !== undefined,
+  };
+};
+
+export interface AuthAdministrationDependencies {
+  db: Db;
+  config: Pick<AppConfig, 'appUrl'>;
+  clock: Clock;
+  securityEvents: SecurityEventLogger;
+}
+
+export interface AuthAdministration {
+  issueInviteLink: IssueInviteLink;
+  issuePasswordResetLink: IssuePasswordResetLink;
+  disableUser: DisableUser;
+  enableUser: EnableUser;
+}
+
+/** Casos de uso de los comandos de administración (§8.12), para el CLI. Sin HTTP ni Argon2. */
+export const createAuthAdministration = (deps: AuthAdministrationDependencies): AuthAdministration => {
+  const shared: AccountAdministrationDependencies = {
+    users: new MongoUserRepository(deps.db),
+    accountTokens: new MongoAccountTokenRepository(deps.db),
+    refreshTokens: new MongoRefreshTokenRepository(deps.db),
+    opaqueTokens: new CryptoOpaqueTokenGenerator(),
+    events: deps.securityEvents,
+    clock: deps.clock,
+    appUrl: deps.config.appUrl,
+  };
+  return {
+    issueInviteLink: new IssueInviteLink(shared),
+    issuePasswordResetLink: new IssuePasswordResetLink(shared),
+    disableUser: new DisableUser(shared),
+    enableUser: new EnableUser(shared),
   };
 };

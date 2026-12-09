@@ -14,6 +14,9 @@ import {
   type Agent,
   type AuthTestApp,
   type TestUser,
+  newEmail,
+  testAdministration,
+  tokenFromLink,
 } from '../support/auth.js';
 import { migratedDatabase, startMongo, type TestMongo } from '../support/mongo.js';
 
@@ -34,7 +37,7 @@ interface Actor {
 }
 
 interface Scenario {
-  body?: (actor: Actor) => object;
+  body?: (actor: Actor) => object | Promise<object>;
 }
 
 /** Escenarios por ruta (`MÉTODO ruta`). Añadir una ruta exige añadir aquí su escenario. */
@@ -51,7 +54,27 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
   'POST /api/v1/auth/refresh': {},
   'POST /api/v1/auth/logout': {},
   'GET /api/v1/auth/me': {},
+  'POST /api/v1/auth/register': {
+    body: async () => ({ token: await inviteToken(), name: 'Persona Matriz', password: 'contrasena-de-la-matriz' }),
+  },
+  'POST /api/v1/auth/register/preview': { body: async () => ({ token: await inviteToken() }) },
+  'POST /api/v1/auth/password': {
+    body: (actor) => ({
+      currentPassword: actor.user?.password ?? 'sin-sesion',
+      newPassword: 'contrasena-nueva-matriz',
+    }),
+  },
+  'POST /api/v1/auth/password/reset': {
+    body: async () => ({ token: await resetToken(), password: 'contrasena-recuperada-matriz' }),
+  },
+  'POST /api/v1/auth/sessions/revoke-all': {},
 };
+
+let DB: Db;
+const inviteToken = async (): Promise<string> =>
+  tokenFromLink(await testAdministration(DB).issueInviteLink.execute({ email: newEmail('matriz') }));
+const resetToken = async (): Promise<string> =>
+  tokenFromLink(await testAdministration(DB).issuePasswordResetLink.execute({ email: (await insertUser(DB)).email }));
 
 /** Columnas que existen en F3. `outsider`, `member`, `owner` y `author` llegan con projects y tasks. */
 const SUPPORTED_COLUMNS: readonly Column[] = ['anonymous', 'user'];
@@ -80,6 +103,7 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
   beforeAll(async () => {
     mongo = await startMongo();
     db = await migratedDatabase(mongo);
+    DB = db;
     ctx = await createAuthTestApp(db);
     MATRIX_USER = await insertUser(db);
     routes = listRoutes(routeModules({ health: healthy, modules: [ctx.auth.routes] }));
@@ -150,7 +174,7 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
         if (route.method !== 'get') {
           pending = pending.set('X-CSRF-Token', actor.csrf);
         }
-        const response = await (scenario.body === undefined ? pending : pending.send(scenario.body(actor)));
+        const response = await (scenario.body === undefined ? pending : pending.send(await scenario.body(actor)));
         results.push(
           `${keyOf(route)} [${column}] → ${response.status}${response.status === expected ? '' : ` (esperado ${expected})`}`,
         );
