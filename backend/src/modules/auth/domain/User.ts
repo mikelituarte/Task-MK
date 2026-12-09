@@ -27,3 +27,13 @@ export const toUserView = (user: User): UserView => ({ id: user.id, email: user.
 
 /** Email normalizado: sin espacios alrededor y en minúsculas. */
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
+
+export const NAME_MIN_LENGTH = 2;
+export const NAME_MAX_LENGTH = 80;
+
+export interface NewUser {
+  email: string;
+  name: string;
+  passwordHash: string;
+  now: Date;
+}
