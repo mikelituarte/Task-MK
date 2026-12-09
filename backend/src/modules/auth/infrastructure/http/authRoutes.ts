@@ -64,7 +64,7 @@ const auditOf = (req: Request): AuditContext => ({ ip: req.ip ?? null, requestId
  * Un fallo de la política de contraseñas es un 400 `VALIDATION_ERROR` sobre el campo de la
  * contraseña de cada ruta (D-05), con el mismo formato que los errores de Zod.
  */
-const withPasswordField = async <T>(field: string, operation: () => Promise<T>): Promise<T> => {
+const mapPolicyErrorTo = async <T>(field: string, operation: () => Promise<T>): Promise<T> => {
   try {
     return await operation();
   } catch (error) {
@@ -194,7 +194,7 @@ export const createAuthRoutes = (
       schemas: { query: emptyQuerySchema, body: registerBodySchema },
       handler: async (req, res) => {
         const body = req.validated.body as RegisterBody;
-        const { user, session } = await withPasswordField('password', () =>
+        const { user, session } = await mapPolicyErrorTo('password', () =>
           useCases.register.execute({ ...body, audit: auditOf(req) }),
         );
         cookies.setSession(res, session);
@@ -234,7 +234,7 @@ export const createAuthRoutes = (
         }
         const { userId, sessionId } = req.session;
         const body = req.validated.body as ChangePasswordBody;
-        await withPasswordField('newPassword', () =>
+        await mapPolicyErrorTo('newPassword', () =>
           useCases.changePassword.execute({ ...body, userId, sessionId, audit: auditOf(req) }),
         );
         res.status(204).end();
@@ -251,7 +251,7 @@ export const createAuthRoutes = (
       schemas: { query: emptyQuerySchema, body: resetPasswordBodySchema },
       handler: async (req, res) => {
         const body = req.validated.body as ResetPasswordBody;
-        await withPasswordField('password', () => useCases.resetPassword.execute({ ...body, audit: auditOf(req) }));
+        await mapPolicyErrorTo('password', () => useCases.resetPassword.execute({ ...body, audit: auditOf(req) }));
         res.status(204).end();
       },
     },
