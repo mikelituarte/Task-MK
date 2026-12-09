@@ -33,6 +33,8 @@ export const REDACT_PATHS: readonly string[] = [
 export interface LoggerOptions {
   level: LogLevel;
   nodeEnv: NodeEnv;
+  /** Descriptor de salida: 1 (stdout, la API) o 2 (stderr, el CLI, cuyo stdout es solo el enlace). */
+  fd?: 1 | 2;
 }
 
 /**
@@ -43,8 +45,8 @@ export const createLogger = (options: LoggerOptions, destination?: DestinationSt
   const stream =
     destination ??
     (options.nodeEnv === 'development'
-      ? pino.transport({ target: 'pino-pretty', options: { destination: 1 } })
-      : pino.destination(1));
+      ? pino.transport({ target: 'pino-pretty', options: { destination: options.fd ?? 1 } })
+      : pino.destination(options.fd ?? 1));
   return pino(
     {
       level: options.level,
