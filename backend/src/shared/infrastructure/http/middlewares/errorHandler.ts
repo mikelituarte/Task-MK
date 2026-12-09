@@ -14,6 +14,7 @@ interface MappedError {
   code: ErrorCode;
   message: string;
   details: ErrorDetail[];
+  retryAfterSeconds?: number;
 }
 
 const INTERNAL: MappedError = { code: 'INTERNAL_ERROR', message: 'Error interno del servidor', details: [] };
@@ -33,7 +34,12 @@ const mapError = (error: unknown): MappedError => {
   if (error instanceof DomainError) {
     // Un código de dominio fuera de la tabla de §8.3 es un fallo de programación.
     return isErrorCode(error.code) && ERROR_STATUS[error.code] < 500
-      ? { code: error.code, message: error.message, details: [] }
+      ? {
+          code: error.code,
+          message: error.message,
+          details: [],
+          ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }),
+        }
       : INTERNAL;
   }
   switch (bodyParserErrorType(error)) {
@@ -61,6 +67,9 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next
   const status = ERROR_STATUS[mapped.code];
   if (status >= 500) {
     req.log.error({ err: error }, 'Error no controlado');
+  }
+  if (status === ERROR_STATUS.RATE_LIMITED && mapped.retryAfterSeconds !== undefined) {
+    res.setHeader('Retry-After', String(Math.max(1, Math.ceil(mapped.retryAfterSeconds))));
   }
   const body: ErrorBody = {
     error: { code: mapped.code, message: mapped.message, details: mapped.details, requestId: req.requestId },

@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
 
 import { createApp } from '#src/app.js';
+import { createAuthModule } from '#src/modules/auth/index.js';
 import { SystemClock } from '#src/shared/infrastructure/clock/SystemClock.js';
 import { ConfigError, loadConfig, type AppConfig } from '#src/shared/infrastructure/config/config.js';
 import { connectDatabase, type Database } from '#src/shared/infrastructure/database/database.js';
+import { ObjectIdGenerator } from '#src/shared/infrastructure/database/ObjectIdGenerator.js';
 import { DEFAULT_RATE_LIMITS } from '#src/shared/infrastructure/http/middlewares/rateLimit.js';
 import { createLogger, type Logger } from '#src/shared/infrastructure/logger/logger.js';
 import { PinoSecurityEventLogger } from '#src/shared/infrastructure/logger/PinoSecurityEventLogger.js';
@@ -38,15 +40,31 @@ const start = async (): Promise<void> => {
   const logger = createLogger({ level: config.logLevel, nodeEnv: config.nodeEnv });
   const database = await connect(config, logger);
 
+  const securityEvents = new PinoSecurityEventLogger(logger);
+  const clock = new SystemClock();
+  const rateLimits = DEFAULT_RATE_LIMITS;
+  // Crea también el hash ficticio de Argon2 antes de aceptar peticiones (F3, tarea 2).
+  const auth = await createAuthModule({
+    db: database.db,
+    config,
+    clock,
+    ids: new ObjectIdGenerator(),
+    logger,
+    securityEvents,
+    rateLimits,
+  });
+
   const app = createApp({
     config,
     logger,
-    securityEvents: new PinoSecurityEventLogger(logger),
-    clock: new SystemClock(),
+    securityEvents,
+    clock,
     health: database,
-    rateLimits: DEFAULT_RATE_LIMITS,
-    modules: [],
-    guards: {},
+    rateLimits,
+    modules: [auth.routes],
+    guards: auth.guards,
+    sessionReader: auth.sessionReader,
+    generalRateLimitExempt: auth.generalRateLimitExempt,
   });
 
   const server = createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, app);

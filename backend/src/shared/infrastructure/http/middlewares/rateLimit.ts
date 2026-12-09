@@ -54,8 +54,8 @@ export interface RateLimiterOptions {
   name: string;
   rule: RateLimitRule;
   /** Por defecto, la IP de `req.ip` (con `trust proxy`), agrupando IPv6 por /56. */
-  keyGenerator?: (req: Request) => string;
-  skip?: (req: Request) => boolean;
+  keyGenerator?: (req: Request) => string | Promise<string>;
+  skip?: (req: Request) => boolean | Promise<boolean>;
 }
 
 /**
@@ -105,16 +105,24 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * Límite general, montado después de los health checks (D-45) y de la lectura de sesión:
  * por IP sin sesión; por usuario con sesión, con un tope aparte para mutaciones.
  */
-export const createGeneralRateLimit = (limits: RateLimits, deps: RateLimiterDependencies): RequestHandler[] => {
+export const createGeneralRateLimit = (
+  limits: RateLimits,
+  deps: RateLimiterDependencies,
+  /** Peticiones con su propio límite en lugar del general (refresh con cookie, D-45). */
+  exempt: (req: Request) => boolean = () => false,
+): RequestHandler[] => {
   const userKey = (req: Request): string => `user:${req.actor?.userId ?? ''}`;
   return [
-    createRateLimiter({ name: 'anonymous', rule: limits.anonymous, skip: (req) => req.actor !== undefined }, deps),
+    createRateLimiter(
+      { name: 'anonymous', rule: limits.anonymous, skip: (req) => req.actor !== undefined || exempt(req) },
+      deps,
+    ),
     createRateLimiter(
       {
         name: 'authenticated',
         rule: limits.authenticated,
         keyGenerator: userKey,
-        skip: (req) => req.actor === undefined,
+        skip: (req) => req.actor === undefined || exempt(req),
       },
       deps,
     ),
@@ -123,7 +131,7 @@ export const createGeneralRateLimit = (limits: RateLimits, deps: RateLimiterDepe
         name: 'authenticated-mutations',
         rule: limits.authenticatedMutations,
         keyGenerator: userKey,
-        skip: (req) => req.actor === undefined || SAFE_METHODS.has(req.method),
+        skip: (req) => req.actor === undefined || SAFE_METHODS.has(req.method) || exempt(req),
       },
       deps,
     ),

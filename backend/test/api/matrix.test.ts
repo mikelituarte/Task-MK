@@ -1,0 +1,162 @@
+import type { Express } from 'express';
+import type { Db } from 'mongodb';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { routeModules } from '#src/app.js';
+import { listRoutes, type MatrixRow, type RouteDefinition } from '#src/shared/infrastructure/http/routes/manifest.js';
+import { healthy } from '../support/app.js';
+import {
+  createAuthTestApp,
+  csrfToken,
+  insertUser,
+  login,
+  type Agent,
+  type AuthTestApp,
+  type TestUser,
+} from '../support/auth.js';
+import { migratedDatabase, startMongo, type TestMongo } from '../support/mongo.js';
+
+/**
+ * Matriz de autorización (plan-backend §7, REQ-Z01) y arnés de REQ-Z02: el test se genera
+ * desde el manifiesto de rutas. Una ruta sin escenario aquí hace fallar el test.
+ *
+ * Cada columna se prueba con una petición válida en todo lo demás (CSRF del actor, body
+ * válido), de modo que el estado refleja solo la autorización.
+ */
+
+type Column = keyof MatrixRow;
+
+interface Actor {
+  agent: Agent;
+  csrf: string;
+  user: TestUser | null;
+}
+
+interface Scenario {
+  body?: (actor: Actor) => object;
+}
+
+/** Escenarios por ruta (`MÉTODO ruta`). Añadir una ruta exige añadir aquí su escenario. */
+const SCENARIOS: Readonly<Record<string, Scenario>> = {
+  'GET /health': {},
+  'GET /api/v1/health': {},
+  'GET /api/v1/auth/csrf': {},
+  'POST /api/v1/auth/login': {
+    body: (actor) => ({
+      email: actor.user?.email ?? MATRIX_USER.email,
+      password: actor.user?.password ?? MATRIX_USER.password,
+    }),
+  },
+  'POST /api/v1/auth/refresh': {},
+  'POST /api/v1/auth/logout': {},
+  'GET /api/v1/auth/me': {},
+};
+
+/** Columnas que existen en F3. `outsider`, `member`, `owner` y `author` llegan con projects y tasks. */
+const SUPPORTED_COLUMNS: readonly Column[] = ['anonymous', 'user'];
+
+let MATRIX_USER: TestUser;
+
+const keyOf = (route: RouteDefinition): string => `${route.method.toUpperCase()} ${route.path}`;
+
+/** Número de rutas registradas en Express, recorriendo los routers anidados (D-43). */
+const countRegisteredRoutes = (app: Express): number => {
+  interface Layer {
+    route?: unknown;
+    handle?: { stack?: Layer[] };
+  }
+  const count = (stack: Layer[]): number =>
+    stack.reduce((total, layer) => total + (layer.route === undefined ? count(layer.handle?.stack ?? []) : 1), 0);
+  return count((app as unknown as { router: { stack: Layer[] } }).router.stack);
+};
+
+describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
+  let mongo: TestMongo;
+  let db: Db;
+  let ctx: AuthTestApp;
+  let routes: RouteDefinition[];
+
+  beforeAll(async () => {
+    mongo = await startMongo();
+    db = await migratedDatabase(mongo);
+    ctx = await createAuthTestApp(db);
+    MATRIX_USER = await insertUser(db);
+    routes = listRoutes(routeModules({ health: healthy, modules: [ctx.auth.routes] }));
+  });
+
+  afterAll(async () => {
+    await mongo.stop();
+  });
+
+  const actorFor = async (column: Column): Promise<Actor> => {
+    const agent = request.agent(ctx.app);
+    if (column === 'anonymous') {
+      return { agent, csrf: await csrfToken(agent), user: null };
+    }
+    const user = await insertUser(db);
+    return { agent, csrf: await login(agent, user), user };
+  };
+
+  it('REQ-Z02: toda ruta del manifiesto tiene escenario, y Express registra exactamente esas rutas', () => {
+    const missing = routes.map(keyOf).filter((key) => !(key in SCENARIOS));
+    expect(missing).toEqual([]);
+    const stale = Object.keys(SCENARIOS).filter((key) => !routes.some((route) => keyOf(route) === key));
+    expect(stale).toEqual([]);
+    expect(countRegisteredRoutes(ctx.app)).toBe(routes.length);
+  });
+
+  it('solo hay columnas soportadas en F3', () => {
+    for (const route of routes) {
+      for (const column of Object.keys(route.matrix)) {
+        expect(SUPPORTED_COLUMNS, `${keyOf(route)}: columna ${column}`).toContain(column);
+      }
+    }
+  });
+
+  it('las mutaciones declaran CSRF y las lecturas no (plan-backend F3, tarea 6)', () => {
+    for (const route of routes) {
+      if (route.method === 'get') {
+        expect(route.csrf, keyOf(route)).toBe('none');
+      } else {
+        expect(route.csrf, keyOf(route)).not.toBe('none');
+      }
+    }
+  });
+
+  it('el token anónimo solo vale en login, register, password/reset y register/preview (D-01, D-06)', () => {
+    const allowed = new Set([
+      'POST /api/v1/auth/login',
+      'POST /api/v1/auth/register',
+      'POST /api/v1/auth/password/reset',
+      'POST /api/v1/auth/register/preview',
+    ]);
+    for (const route of routes.filter((candidate) => candidate.csrf === 'anonymous')) {
+      expect(allowed.has(keyOf(route)), keyOf(route)).toBe(true);
+    }
+  });
+
+  it('REQ-Z01: cada ruta responde lo que declara su fila para cada columna', async () => {
+    const results: string[] = [];
+    for (const route of routes) {
+      const scenario = SCENARIOS[keyOf(route)] ?? {};
+      for (const column of SUPPORTED_COLUMNS) {
+        const expected = route.matrix[column];
+        if (expected === undefined) {
+          continue;
+        }
+        const actor = await actorFor(column);
+        let pending = actor.agent[route.method](route.path);
+        if (route.method !== 'get') {
+          pending = pending.set('X-CSRF-Token', actor.csrf);
+        }
+        const response = await (scenario.body === undefined ? pending : pending.send(scenario.body(actor)));
+        results.push(
+          `${keyOf(route)} [${column}] → ${response.status}${response.status === expected ? '' : ` (esperado ${expected})`}`,
+        );
+      }
+    }
+    expect(results.filter((line) => line.includes('esperado'))).toEqual([]);
+    expect(results.length).toBeGreaterThan(0);
+  });
+});

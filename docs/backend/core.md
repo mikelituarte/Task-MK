@@ -86,10 +86,11 @@ Orden global (`app.ts`, plan-backend §3.7):
 5. `Cache-Control: no-store`.
 6. `cookie-parser`.
 7. Health checks, antes de cualquier límite de tasa (D-45).
-8. *(F3)* Lectura no bloqueante de la sesión.
+8. Lectura no bloqueante de la sesión: con un access token válido fija `req.session` y `req.actor`; sin él, sigue sin sesión (la aporta `auth`, ver [`authentication.md`](authentication.md)).
 9. Límite general:
    - 60 peticiones/min por IP sin sesión;
-   - con sesión, 300 peticiones/min por usuario, de ellas 60 mutaciones.
+   - con sesión, 300 peticiones/min por usuario, de ellas 60 mutaciones;
+   - `POST /auth/refresh` con cookie de refresh no cuenta: tiene su propio límite (D-45).
 10. Routers de los módulos.
 11. `notFound` (404 `NOT_FOUND`).
 12. `errorHandler`.
@@ -104,11 +105,16 @@ Cada módulo declara sus rutas en un `RouteModule` (`shared/infrastructure/http/
 - autenticación;
 - CSRF;
 - límite de tasa;
-- fila de la matriz de autorización;
+- fila de la matriz de autorización (columnas `anonymous` y `user` en F3; `outsider`, `member`, `owner` y `author` llegarán con proyectos y tareas);
 - si lleva body JSON;
 - esquemas Zod de params, query y body.
 
-Cadena por ruta: autenticación → CSRF → límite específico → `express.json` (100 KB, solo `application/json`) → validación → controller.
+Cadena por ruta:
+
+- con sesión: autenticación (401) → CSRF (403) → límite específico → `express.json` (100 KB, solo `application/json`) → validación → controller;
+- sin sesión (login, refresh…): límite específico → CSRF → `express.json` → validación → controller. El límite va primero para que cuenten también las peticiones sin token CSRF válido.
+
+Un límite puede ser una cadena de middlewares: el de refresh resuelve la familia de la cookie antes de contar.
 
 El constructor falla al arrancar en tres casos, de modo que nunca se monta una ruta desprotegida:
 
@@ -136,6 +142,7 @@ Formato único (plan-backend §8.3): `{ "error": { "code", "message", "details",
 | JSON mal formado | 400 `VALIDATION_ERROR` |
 | Body de más de 100 KB | 413 `PAYLOAD_TOO_LARGE` |
 | Límite de tasa | 429 `RATE_LIMITED` con `Retry-After` y evento `abuse.rate_limited` |
+| `DomainError` con `retryAfterSeconds` (retardo por cuenta del login) | 429 `RATE_LIMITED` con `Retry-After` |
 | Cualquier otro error | 500 `INTERNAL_ERROR`, sin mensaje ni pila |
 
 ## Health checks
@@ -174,5 +181,7 @@ Comprobado el 2026-12-06 con la imagen `prod`, `mongo:8.0.38` y las restriccione
 | `test/api/app.test.ts` | Cabeceras, CORS, 404, 500, JSON mal formado, 413, validación, `X-Request-Id`, límites de tasa y redacción de logs |
 | `test/api/health.test.ts` | 200 y 503 contra un `mongod` real |
 | `test/api/main.test.ts` | Arranque y `SIGTERM` con código 0; errores de configuración y de conexión sin secretos |
+
+Los tests de `auth`, incluida la matriz de autorización, están en [`authentication.md`](authentication.md#tests).
 
 `test/support/app.ts` crea la app con límites altos, logger en memoria, reloj fijo y secretos de test.

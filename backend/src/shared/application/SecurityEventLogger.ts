@@ -50,3 +50,9 @@ export interface SecurityEvent {
 export interface SecurityEventLogger {
   log(event: SecurityEvent): void;
 }
+
+/** Origen de una operación para sus eventos: IP real (`req.ip`) y `requestId`. `null` en el CLI. */
+export interface AuditContext {
+  ip: string | null;
+  requestId: string | null;
+}

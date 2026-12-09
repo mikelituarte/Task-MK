@@ -1,0 +1,60 @@
+import type { Collection, Db, ObjectId } from 'mongodb';
+
+import type { UserRepository } from '#src/modules/auth/domain/ports.js';
+import type { User } from '#src/modules/auth/domain/User.js';
+import type { Id } from '#src/shared/domain/types.js';
+
+import { toObjectId } from '#src/modules/auth/infrastructure/persistence/objectId.js';
+
+/** Documento de `users` (plan-backend §4.2). */
+export interface UserDocument {
+  _id: ObjectId;
+  email: string;
+  name: string;
+  passwordHash: string | null;
+  disabledAt: Date | null;
+  anonymizedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Ignora campos desconocidos y escribe siempre con `$set` (expand/contract, §4.1). */
+export const toUser = (doc: UserDocument): User => ({
+  id: doc._id.toHexString(),
+  email: doc.email,
+  name: doc.name,
+  passwordHash: doc.passwordHash ?? null,
+  disabledAt: doc.disabledAt ?? null,
+  anonymizedAt: doc.anonymizedAt ?? null,
+  createdAt: doc.createdAt,
+  updatedAt: doc.updatedAt,
+});
+
+export class MongoUserRepository implements UserRepository {
+  private readonly users: Collection<UserDocument>;
+
+  constructor(db: Db) {
+    this.users = db.collection<UserDocument>('users');
+  }
+
+  async findByEmail(email: string): Promise<User | null> {
+    const doc = await this.users.findOne({ email });
+    return doc === null ? null : toUser(doc);
+  }
+
+  async findById(id: Id): Promise<User | null> {
+    const _id = toObjectId(id);
+    if (_id === null) {
+      return null;
+    }
+    const doc = await this.users.findOne({ _id });
+    return doc === null ? null : toUser(doc);
+  }
+
+  async updatePasswordHash(id: Id, passwordHash: string, now: Date): Promise<void> {
+    const _id = toObjectId(id);
+    if (_id !== null) {
+      await this.users.updateOne({ _id }, { $set: { passwordHash, updatedAt: now } });
+    }
+  }
+}

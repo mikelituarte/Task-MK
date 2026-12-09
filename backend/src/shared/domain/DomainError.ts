@@ -5,6 +5,8 @@
  */
 export abstract class DomainError extends Error {
   abstract readonly code: string;
+  /** Segundos hasta poder repetir; el manejador lo devuelve en `Retry-After` (solo en 429). */
+  readonly retryAfterSeconds?: number;
 
   constructor(message: string) {
     super(message);
