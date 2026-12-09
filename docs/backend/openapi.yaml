@@ -10,6 +10,15 @@ info:
     y `X-Request-Id`, que genera siempre el backend (el de la petición se ignora).
     Un 429 lleva `Retry-After`. Los health checks no tienen límite de tasa.
 
+    Cookies de sesión (todas `HttpOnly`, `SameSite=Strict`, sin `Domain`; con `COOKIE_SECURE=true`
+    llevan `Secure` y los prefijos `__Secure-` y `__Host-`):
+
+    | Cookie | `Path` | `Max-Age` |
+    |---|---|---|
+    | `__Secure-access_token` (`access_token`) | `/api` | 900 s |
+    | `__Secure-refresh_token` (`refresh_token`) | `/api/v1/auth` | 7 días, acotado a la familia (30 días) |
+    | `__Host-csrf_token` (`csrf_token`) | `/` | Anónimo: 7200 s. Vinculado: hasta la caducidad de la familia |
+
     Se actualiza en cada fase con los endpoints nuevos.
 servers:
   - url: /
@@ -88,7 +97,189 @@ paths:
                 required: [status]
                 properties:
                   status: { const: error }
+  /api/v1/auth/csrf:
+    get:
+      operationId: getCsrfToken
+      summary: Token CSRF
+      description: |
+        Devuelve el token CSRF que el frontend envía en `X-CSRF-Token` en toda mutación. Lo guarda
+        en memoria: no lee ninguna cookie.
+
+        Vínculo (D-21): access token válido → su `sid`; si no, cookie de refresh vigente → su
+        familia; si no, anónimo. Si la cookie ya tiene un token válido para ese vínculo, devuelve
+        el mismo y no fija la cookie. Si no, emite uno nuevo y fija `csrf_token`: 2 horas si es
+        anónimo y hasta la caducidad de la familia si es vinculado.
+
+        Al recargar la SPA con el access caducado, la cookie de refresh basta para obtener un
+        token vinculado, válido en `POST /auth/refresh`.
+      tags: [auth]
+      security: []
+      responses:
+        '200':
+          description: Token CSRF.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Set-Cookie: { $ref: '#/components/headers/SetCsrfCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CsrfTokenResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Iniciar sesión
+      description: |
+        Orden de comprobaciones: límite por IP (10/min, compartido con register, password,
+        password/reset, register/preview y `DELETE /auth/me`) → CSRF → validación → retardo por
+        cuenta → contraseña.
+
+        - CSRF: token anónimo, o vinculado si ya hay sesión.
+        - Usuario inexistente, bloqueado o anonimizado y contraseña errónea dan el mismo 401
+          `INVALID_CREDENTIALS`.
+        - Retardo por cuenta: desde 5 fallos consecutivos, 1, 2, 4, 8 y 15 minutos. Durante el
+          retardo, 429 `RATE_LIMITED` con `Retry-After`, exista o no la cuenta.
+
+        Crea siempre una familia de sesión nueva y fija las tres cookies. El `csrfToken` de la
+        respuesta está vinculado a la sesión nueva y sustituye al anónimo.
+      tags: [auth]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Sesión iniciada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Set-Cookie: { $ref: '#/components/headers/SetSessionCookies' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: '`INVALID_CREDENTIALS`: mensaje genérico, sin distinguir la causa.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      summary: Renovar la sesión
+      description: |
+        Sin cuerpo. Orden: cookie de refresh ausente, desconocida, revocada o caducada → 401;
+        CSRF contra la familia del refresh → 403; cuenta bloqueada o anonimizada → 401; rotación.
+
+        - Rota el refresh y emite un access nuevo. El token CSRF no cambia.
+        - Un refresh ya rotado se acepta durante 30 s (`REFRESH_GRACE_SECONDS`) y emite otro
+          sucesor. Fuera de ese plazo, revoca toda la familia y da 401.
+        - La familia caduca a los 30 días del login, aunque se use a diario.
+        - Un 401 limpia `access_token` y `refresh_token`.
+
+        Límite propio de 30/min por familia; no cuenta en el límite general. Sin una cookie de
+        refresh vigente se aplica el límite sin sesión (60/min por IP).
+      tags: [auth]
+      security:
+        - refreshCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Sesión renovada; nuevas cookies de access y refresh.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Set-Cookie: { $ref: '#/components/headers/SetSessionCookies' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Cerrar sesión
+      description: |
+        Sin cuerpo. Idempotente. La sesión se identifica por la cookie de refresh vigente o, si
+        falta, por el `sid` de un access token con firma válida aunque haya caducado.
+
+        - Con sesión: exige CSRF vinculado a ella y revoca la familia.
+        - Sin ninguna sesión: 204 sin comprobar CSRF.
+
+        Siempre limpia las tres cookies, repitiendo `Path` y atributos. Un access token ya
+        emitido sigue siendo válido hasta su caducidad (15 minutos, riesgo aceptado D-40).
+      tags: [auth]
+      security:
+        - refreshCookie: []
+        - accessCookie: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Sesión cerrada (o no había ninguna).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Set-Cookie: { $ref: '#/components/headers/ClearSessionCookies' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Usuario actual
+      description: Una cuenta bloqueada o anonimizada da 401 aunque el access token siga vigente.
+      tags: [auth]
+      security:
+        - accessCookie: []
+      responses:
+        '200':
+          description: Usuario de la sesión.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
+  securitySchemes:
+    accessCookie:
+      type: apiKey
+      in: cookie
+      name: __Secure-access_token
+      description: |
+        JWT HS256 de 15 minutos. `Path=/api`. Sin `COOKIE_SECURE` (desarrollo), se llama
+        `access_token`. Siempre `HttpOnly`, `SameSite=Strict` y sin `Domain`.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: __Secure-refresh_token
+      description: |
+        Token opaco de 256 bits, 7 días con rotación en cada uso y acotado a los 30 días de la
+        familia. `Path=/api/v1/auth`. Sin `COOKIE_SECURE`, se llama `refresh_token`.
+  parameters:
+    CsrfHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: |
+        Obligatoria en `POST`, `PUT`, `PATCH` y `DELETE`; debe ser igual a la cookie
+        `__Host-csrf_token` (`csrf_token` sin `COOKIE_SECURE`). Con sesión, el token debe estar
+        vinculado a ella. También da 403 `CSRF_INVALID` un `Origin` distinto de `APP_URL` o un
+        `Sec-Fetch-Site` distinto de `same-origin` o `none`. En logout sin sesión no se exige.
+      schema: { type: string }
   headers:
     X-Request-Id:
       description: Identificador de la petición, generado por el backend. Coincide con `error.requestId`.
@@ -96,6 +287,19 @@ components:
     Retry-After:
       description: Segundos hasta que se puede repetir la petición.
       schema: { type: integer, minimum: 0 }
+    SetCsrfCookie:
+      description: |
+        `__Host-csrf_token` (`csrf_token` sin `COOKIE_SECURE`): `Path=/`, `HttpOnly`,
+        `SameSite=Strict`, sin `Domain`. Solo si el token cambia.
+      schema: { type: string }
+    SetSessionCookies:
+      description: |
+        Login: las tres cookies (`access_token`, `refresh_token` y `csrf_token`, con sus prefijos
+        con `COOKIE_SECURE`). Refresh: solo `access_token` y `refresh_token`.
+      schema: { type: string }
+    ClearSessionCookies:
+      description: Limpia `access_token`, `refresh_token` y `csrf_token`, repitiendo `Path` y atributos.
+      schema: { type: string }
   schemas:
     ErrorCode:
       type: string
@@ -152,6 +356,36 @@ components:
               type: array
               items: { $ref: '#/components/schemas/ErrorDetail' }
             requestId: { type: string, format: uuid }
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, email, name]
+      properties:
+        id: { type: string, pattern: '^[0-9a-f]{24}$' }
+        email: { type: string, format: email }
+        name: { type: string }
+    CsrfTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [csrfToken]
+      properties:
+        csrfToken: { type: string }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 128 }
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [user, csrfToken]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        csrfToken:
+          type: string
+          description: Token CSRF vinculado a la sesión nueva.
   responses:
     BadRequest:
       description: '`VALIDATION_ERROR`: parámetros, query o body no válidos, o JSON mal formado.'
@@ -176,6 +410,16 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    Unauthenticated:
+      description: '`UNAUTHENTICATED`: sin sesión, access token no válido o caducado, o refresh no válido.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    CsrfInvalid:
+      description: '`CSRF_INVALID`: token ausente, distinto de la cookie, caducado, de otra sesión, u otro origen.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     InternalError:
       description: '`INTERNAL_ERROR`: error no controlado. Sin detalles ni pila.'
       content:
@@ -184,3 +428,5 @@ components:
 tags:
   - name: health
     description: Health checks
+  - name: auth
+    description: Sesión, login y CSRF
