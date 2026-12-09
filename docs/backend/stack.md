@@ -113,11 +113,11 @@ Los imports se escriben con extensión `.js` (`#src/shared/domain/DomainError.js
 | `deps` | `npm ci --ignore-scripts` con todas las dependencias, en una capa separada del código |
 | `dev` | `deps` + código. `CMD`: `tsx watch src/main.ts`. Usuario `node` |
 | `build` | `deps` + código. `tsc -p tsconfig.build.json` y `npm prune --omit=dev --ignore-scripts` |
-| `prod` | Solo `dist/`, `package.json` y dependencias de producción. Usuario `node`. `HEALTHCHECK` con el `fetch` de Node contra `http://127.0.0.1:3000/health`. `CMD ["node", "dist/main.js"]` |
+| `prod` | Solo `dist/`, `data/` (lista de contraseñas comunes, ver [`authentication.md`](authentication.md#lista-de-contraseñas-comunes)), `package.json` y dependencias de producción. Usuario `node`. `HEALTHCHECK` con el `fetch` de Node contra `http://127.0.0.1:3000/health`. `CMD ["node", "dist/main.js"]` |
 
 Compatibilidad con las restricciones de Compose (`read_only`, `tmpfs` solo en `/tmp`, `cap_drop: [ALL]`, `no-new-privileges`), comprobada en BE-F0:
 
-- `prod` corre como `node` y solo escribe en stdout y stderr.
+- `prod` corre como `node` y solo escribe en stdout y stderr. El CLI (`node dist/cli/index.js`) tampoco escribe en disco.
 - `dev`, con el código montado en `/app` y un volumen anónimo en `/app/node_modules`, como en `docker-compose.dev.yml`:
   - `tsx watch` arranca y reinicia al cambiar un fichero;
   - `tsx` guarda su caché de compilación en `/tmp`;
