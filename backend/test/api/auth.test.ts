@@ -708,6 +708,8 @@ describe('auth: sesión, login y CSRF (plan-backend F3)', () => {
         statuses.push((await bogus()).status);
       }
       expect(statuses).toEqual([401, 401, 401, 429]);
+      // La configuración de los limitadores (clave asíncrona por familia) no genera avisos.
+      expect(local.logs.text).not.toContain('ERR_ERL_');
     });
   });
 
