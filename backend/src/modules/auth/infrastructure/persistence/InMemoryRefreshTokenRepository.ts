@@ -68,4 +68,13 @@ export class InMemoryRefreshTokenRepository implements RefreshTokenRepository {
     );
     return Promise.resolve(token === undefined ? null : { ...token });
   }
+
+  revokeAllForUser(userId: Id, now: Date, exceptFamilyId?: Id): Promise<void> {
+    for (const token of this.tokens) {
+      if (token.userId === userId && token.revokedAt === null && token.familyId !== exceptFamilyId) {
+        token.revokedAt = now;
+      }
+    }
+    return Promise.resolve();
+  }
 }

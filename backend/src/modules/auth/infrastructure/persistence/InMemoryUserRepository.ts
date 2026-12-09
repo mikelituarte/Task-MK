@@ -1,5 +1,6 @@
 import type { UserRepository } from '#src/modules/auth/domain/ports.js';
-import type { User } from '#src/modules/auth/domain/User.js';
+import { EmailAlreadyRegisteredError } from '#src/modules/auth/domain/errors.js';
+import type { NewUser, User } from '#src/modules/auth/domain/User.js';
 import type { Id } from '#src/shared/domain/types.js';
 
 /** Fake de `UserRepository` para tests unitarios (plan-backend §7). */
@@ -25,6 +26,32 @@ export class InMemoryUserRepository implements UserRepository {
     const user = this.users.get(id);
     if (user !== undefined) {
       this.users.set(id, { ...user, passwordHash, updatedAt: now });
+    }
+    return Promise.resolve();
+  }
+
+  create(user: NewUser): Promise<User> {
+    if ([...this.users.values()].some((candidate) => candidate.email === user.email)) {
+      return Promise.reject(new EmailAlreadyRegisteredError());
+    }
+    const created: User = {
+      id: (this.users.size + 1).toString(16).padStart(24, 'b'),
+      email: user.email,
+      name: user.name,
+      passwordHash: user.passwordHash,
+      disabledAt: null,
+      anonymizedAt: null,
+      createdAt: user.now,
+      updatedAt: user.now,
+    };
+    this.users.set(created.id, created);
+    return Promise.resolve({ ...created });
+  }
+
+  setDisabledAt(id: Id, disabledAt: Date | null, now: Date): Promise<void> {
+    const user = this.users.get(id);
+    if (user !== undefined) {
+      this.users.set(id, { ...user, disabledAt, updatedAt: now });
     }
     return Promise.resolve();
   }

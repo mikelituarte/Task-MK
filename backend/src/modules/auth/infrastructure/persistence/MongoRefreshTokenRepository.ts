@@ -108,4 +108,16 @@ export class MongoRefreshTokenRepository implements RefreshTokenRepository {
     const doc = await this.tokens.findOne({ familyId: objectId, revokedAt: null, expiresAt: { $gt: now } });
     return doc === null ? null : toRefreshToken(doc);
   }
+
+  async revokeAllForUser(userId: Id, now: Date, exceptFamilyId?: Id): Promise<void> {
+    const objectId = toObjectId(userId);
+    if (objectId === null) {
+      return;
+    }
+    const except = exceptFamilyId === undefined ? null : toObjectId(exceptFamilyId);
+    await this.tokens.updateMany(
+      { userId: objectId, revokedAt: null, ...(except === null ? {} : { familyId: { $ne: except } }) },
+      { $set: { revokedAt: now } },
+    );
+  }
 }
