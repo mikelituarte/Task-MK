@@ -1,6 +1,8 @@
 import { ObjectId, type Db } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { EmailAlreadyRegisteredError } from '#src/modules/auth/domain/errors.js';
+import { MongoAccountTokenRepository } from '#src/modules/auth/infrastructure/persistence/MongoAccountTokenRepository.js';
 import { MongoLoginThrottle } from '#src/modules/auth/infrastructure/persistence/MongoLoginThrottle.js';
 import { MongoRefreshTokenRepository } from '#src/modules/auth/infrastructure/persistence/MongoRefreshTokenRepository.js';
 import { MongoUserRepository } from '#src/modules/auth/infrastructure/persistence/MongoUserRepository.js';
@@ -173,6 +175,76 @@ describe('repositorios Mongo de auth', () => {
         .find({ failures: { $gte: 8 } })
         .toArray();
       expect(docs.map((doc) => doc['failures'] as unknown)).toContain(8);
+    });
+  });
+
+  describe('MongoAccountTokenRepository (D-38)', () => {
+    it('de 20 consumos simultáneos solo uno gana; caducado, usado o de otro tipo no se encuentra', async () => {
+      const repo = new MongoAccountTokenRepository(db);
+      for (let round = 0; round < 5; round += 1) {
+        const tokenHash = new ObjectId().toHexString().padEnd(64, '1');
+        await repo.insert({ tokenHash, type: 'invite', email: 'alta@example.com', expiresAt: later(3600) });
+        expect(await repo.findUsable(tokenHash, 'password_reset', NOW)).toBeNull();
+        expect(await repo.findUsable(tokenHash, 'invite', NOW)).toMatchObject({ email: 'alta@example.com' });
+        const results = await Promise.all(Array.from({ length: 20 }, () => repo.consume(tokenHash, 'invite', NOW)));
+        expect(results.filter(Boolean)).toHaveLength(1);
+        expect(await repo.findUsable(tokenHash, 'invite', NOW)).toBeNull();
+      }
+      const expired = '2'.repeat(64);
+      await repo.insert({ tokenHash: expired, type: 'invite', email: 'x@example.com', expiresAt: later(-1) });
+      expect(await repo.findUsable(expired, 'invite', NOW)).toBeNull();
+      expect(await repo.consume(expired, 'invite', NOW)).toBe(false);
+      expect(await db.collection('account_tokens').findOne({ tokenHash: expired })).toMatchObject({ usedAt: null });
+    });
+  });
+
+  describe('altas y revocación por usuario', () => {
+    it('create: el índice único da EmailAlreadyRegisteredError; campos de estado a null', async () => {
+      const repo = new MongoUserRepository(db);
+      const user = await repo.create({ email: 'unico@example.com', name: 'Único', passwordHash: 'h', now: NOW });
+      expect(await db.collection('users').findOne({ _id: new ObjectId(user.id) })).toMatchObject({
+        disabledAt: null,
+        anonymizedAt: null,
+        createdAt: NOW,
+      });
+      await expect(
+        repo.create({ email: 'unico@example.com', name: 'Otro', passwordHash: 'h', now: NOW }),
+      ).rejects.toBeInstanceOf(EmailAlreadyRegisteredError);
+      await repo.setDisabledAt(user.id, NOW, later(1));
+      expect((await repo.findById(user.id))?.disabledAt).toEqual(NOW);
+      await repo.setDisabledAt(user.id, null, later(2));
+      expect((await repo.findById(user.id))?.disabledAt).toBeNull();
+    });
+
+    it('revokeAllForUser revoca todas las familias del usuario salvo la indicada, y no toca las de otros', async () => {
+      const repo = new MongoRefreshTokenRepository(db);
+      const userId = new ObjectId().toHexString();
+      const other = new ObjectId().toHexString();
+      const families = [new ObjectId().toHexString(), new ObjectId().toHexString(), new ObjectId().toHexString()];
+      for (const [index, familyId] of families.entries()) {
+        await repo.insert({
+          familyId,
+          userId,
+          tokenHash: `u${index}`.padEnd(64, '3'),
+          expiresAt: later(60),
+          familyExpiresAt: later(600),
+        });
+      }
+      const foreign = new ObjectId().toHexString();
+      await repo.insert({
+        familyId: foreign,
+        userId: other,
+        tokenHash: '4'.repeat(64),
+        expiresAt: later(60),
+        familyExpiresAt: later(600),
+      });
+      await repo.revokeAllForUser(userId, NOW, families[2]);
+      expect(await repo.isFamilyRevoked(families[0] ?? '')).toBe(true);
+      expect(await repo.isFamilyRevoked(families[1] ?? '')).toBe(true);
+      expect(await repo.isFamilyRevoked(families[2] ?? '')).toBe(false);
+      await repo.revokeAllForUser(userId, NOW);
+      expect(await repo.isFamilyRevoked(families[2] ?? '')).toBe(true);
+      expect(await repo.isFamilyRevoked(foreign)).toBe(false);
     });
   });
 });

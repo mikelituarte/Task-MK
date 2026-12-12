@@ -253,6 +253,175 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/register/preview:
+    post:
+      operationId: previewInvite
+      summary: Email de una invitación
+      description: |
+        Devuelve el email de una invitación vigente **sin consumirla**, para mostrarlo en la
+        pantalla de alta (D-01). El token va en el body, nunca en la URL.
+
+        CSRF anónimo (o vinculado si ya hay sesión) y límite compartido de 10/min por IP.
+        Un token caducado, usado, de otro tipo o desconocido da 422 `ACCOUNT_TOKEN_INVALID`,
+        sin distinguir la causa.
+      tags: [auth]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PreviewInviteRequest' }
+      responses:
+        '200':
+          description: Email de la invitación.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PreviewInviteResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/AccountTokenInvalid' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      summary: Alta por invitación
+      description: |
+        Crea la cuenta con el token de un enlace `APP_URL/register#token=…` que genera un
+        administrador (`invite-user`). El **email sale siempre del token**: enviar `email` en el
+        body da 400.
+
+        Orden: token (422) → política de contraseñas (400) → email ya registrado (409) →
+        consumo del token (422 si otra petición lo ha consumido antes) → alta → sesión nueva.
+
+        Política: 15 a 128 caracteres, sin reglas de composición; no puede estar en la lista de
+        contraseñas comunes ni coincidir con el email o el nombre, sin distinguir mayúsculas.
+        Cualquier fallo es 400 `VALIDATION_ERROR` con `details[].field = "password"`.
+
+        Responde como el login: las tres cookies y un `csrfToken` vinculado a la sesión nueva.
+      tags: [auth]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Cuenta creada y sesión iniciada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Set-Cookie: { $ref: '#/components/headers/SetSessionCookies' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '409':
+          description: '`EMAIL_ALREADY_REGISTERED`: ya existe una cuenta con el email del token.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/AccountTokenInvalid' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/password:
+    post:
+      operationId: changePassword
+      summary: Cambiar la contraseña
+      description: |
+        Exige sesión y CSRF de sesión. Límite compartido de 10/min por IP.
+
+        Orden: política sobre `newPassword` (400, `details[].field = "newPassword"`) →
+        contraseña actual (422 `INVALID_CURRENT_PASSWORD`, nunca 401, D-16) → cambio. Revoca
+        todas las demás sesiones; la actual sigue viva.
+      tags: [auth]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '204':
+          description: Contraseña cambiada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: '`INVALID_CURRENT_PASSWORD`: la contraseña actual no es correcta.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/password/reset:
+    post:
+      operationId: resetPassword
+      summary: Recuperar la contraseña
+      description: |
+        Fija una contraseña nueva con el token de un enlace `APP_URL/reset-password#token=…`
+        (`reset-password`, 1 hora). CSRF anónimo; límite compartido de 10/min por IP.
+
+        Misma política que el alta (`details[].field = "password"`). Revoca todas las sesiones
+        y **no crea sesión**: el usuario entra después con login.
+      tags: [auth]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '204':
+          description: Contraseña cambiada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/AccountTokenInvalid' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/auth/sessions/revoke-all:
+    post:
+      operationId: revokeAllSessions
+      summary: Cerrar todas las sesiones
+      description: |
+        Sin cuerpo. Revoca todas las sesiones del usuario, **incluida la actual** (D-30), y
+        limpia las tres cookies. El frontend se comporta como tras un logout.
+      tags: [auth]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Sesiones cerradas.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Set-Cookie: { $ref: '#/components/headers/ClearSessionCookies' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   securitySchemes:
     accessCookie:
@@ -386,6 +555,51 @@ components:
         csrfToken:
           type: string
           description: Token CSRF vinculado a la sesión nueva.
+    PreviewInviteRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 256 }
+    PreviewInviteResponse:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [token, name, password]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 256 }
+        name:
+          type: string
+          minLength: 2
+          maxLength: 80
+          description: Se recortan los espacios de los extremos antes de validar.
+        password: { $ref: '#/components/schemas/NewPassword' }
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 128 }
+        newPassword: { $ref: '#/components/schemas/NewPassword' }
+    ResetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 256 }
+        password: { $ref: '#/components/schemas/NewPassword' }
+    NewPassword:
+      type: string
+      minLength: 15
+      maxLength: 128
+      description: |
+        Sin reglas de composición. Además, no puede estar en la lista local de contraseñas
+        comunes ni coincidir con el email o el nombre, sin distinguir mayúsculas (400).
   responses:
     BadRequest:
       description: '`VALIDATION_ERROR`: parámetros, query o body no válidos, o JSON mal formado.'
@@ -420,6 +634,11 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    AccountTokenInvalid:
+      description: '`ACCOUNT_TOKEN_INVALID`: token de alta o recuperación caducado, usado, de otro tipo o desconocido. No se distingue la causa.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     InternalError:
       description: '`INTERNAL_ERROR`: error no controlado. Sin detalles ni pila.'
       content:
@@ -429,4 +648,4 @@ tags:
   - name: health
     description: Health checks
   - name: auth
-    description: Sesión, login y CSRF
+    description: Sesión, login, CSRF, alta, recuperación y cambio de contraseña

@@ -1,10 +1,11 @@
-import type { Collection, Db, ObjectId } from 'mongodb';
+import { ObjectId, type Collection, type Db } from 'mongodb';
 
 import type { UserRepository } from '#src/modules/auth/domain/ports.js';
-import type { User } from '#src/modules/auth/domain/User.js';
+import { EmailAlreadyRegisteredError } from '#src/modules/auth/domain/errors.js';
+import type { NewUser, User } from '#src/modules/auth/domain/User.js';
 import type { Id } from '#src/shared/domain/types.js';
 
-import { toObjectId } from '#src/modules/auth/infrastructure/persistence/objectId.js';
+import { isDuplicateKeyError, toObjectId } from '#src/modules/auth/infrastructure/persistence/objectId.js';
 
 /** Documento de `users` (plan-backend §4.2). */
 export interface UserDocument {
@@ -55,6 +56,36 @@ export class MongoUserRepository implements UserRepository {
     const _id = toObjectId(id);
     if (_id !== null) {
       await this.users.updateOne({ _id }, { $set: { passwordHash, updatedAt: now } });
+    }
+  }
+
+  async create(user: NewUser): Promise<User> {
+    const doc: UserDocument = {
+      _id: new ObjectId(),
+      email: user.email,
+      name: user.name,
+      passwordHash: user.passwordHash,
+      disabledAt: null,
+      anonymizedAt: null,
+      createdAt: user.now,
+      updatedAt: user.now,
+    };
+    try {
+      await this.users.insertOne(doc);
+    } catch (error) {
+      // Índice único `users_email_unique`: otra alta con el mismo email ha ganado la carrera.
+      if (isDuplicateKeyError(error)) {
+        throw new EmailAlreadyRegisteredError();
+      }
+      throw error;
+    }
+    return toUser(doc);
+  }
+
+  async setDisabledAt(id: Id, disabledAt: Date | null, now: Date): Promise<void> {
+    const _id = toObjectId(id);
+    if (_id !== null) {
+      await this.users.updateOne({ _id }, { $set: { disabledAt, updatedAt: now } });
     }
   }
 }

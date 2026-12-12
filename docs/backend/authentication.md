@@ -1,19 +1,19 @@
 # Autenticación y sesión
 
-Módulo `auth` del backend (`backend/src/modules/auth/`): login, sesión con refresh rotativo, CSRF, usuario actual y logout. Contrato HTTP en [`openapi.yaml`](openapi.yaml); piezas transversales (tubería, errores, límites) en [`core.md`](core.md).
+Módulo `auth` del backend (`backend/src/modules/auth/`): login, sesión con refresh rotativo, CSRF, usuario actual, logout, alta por invitación, recuperación y cambio de contraseña, cierre de todas las sesiones y comandos de administración (`backend/src/cli/`). Contrato HTTP en [`openapi.yaml`](openapi.yaml); piezas transversales (tubería, errores, límites) en [`core.md`](core.md).
 
-> Alta, recuperación y cambio de contraseña, cierre de todas las sesiones y comandos de administración llegan en BE-F4. La baja de cuenta, en BE-F8.
+> La baja de cuenta (`DELETE /auth/me`) llega en BE-F8.
 
 ## Estructura
 
 | Capa | Contenido |
 |---|---|
-| `domain/` | `User`, `RefreshToken`, errores (`INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `RATE_LIMITED`), escala del retardo por cuenta y puertos (`UserRepository`, `RefreshTokenRepository`, `PasswordHasher`, `TokenService`, `LoginThrottle`, `OpaqueTokenGenerator`) |
-| `application/` | `LoginUser`, `RefreshSession`, `Logout`, `GetCurrentUser`, `IssueCsrfToken` y `SessionIssuer`, que emite los tokens de una sesión |
-| `infrastructure/security/` | `Argon2PasswordHasher`, `JwtTokenService`, `HmacCsrfTokenService`, `CryptoOpaqueTokenGenerator` |
-| `infrastructure/persistence/` | Repositorios Mongo de `users` y `refresh_tokens`, `MongoLoginThrottle` y sus fakes `InMemory*` |
+| `domain/` | `User`, `RefreshToken`, `AccountToken`, `PasswordPolicy`, errores (`INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `RATE_LIMITED`), escala del retardo por cuenta y puertos (`UserRepository`, `RefreshTokenRepository`, `PasswordHasher`, `TokenService`, `LoginThrottle`, `OpaqueTokenGenerator`, `AccountTokenRepository`, `CommonPasswordList`) |
+| `application/` | `LoginUser`, `RefreshSession`, `Logout`, `GetCurrentUser`, `IssueCsrfToken`, `RegisterUser`, `PreviewInvite`, `ResetPassword`, `ChangePassword`, `RevokeAllSessions`, los casos de uso del CLI (`AccountAdministration.ts`) y `SessionIssuer`, que emite los tokens de una sesión |
+| `infrastructure/security/` | `Argon2PasswordHasher`, `JwtTokenService`, `HmacCsrfTokenService`, `CryptoOpaqueTokenGenerator`, `FileCommonPasswordList` |
+| `infrastructure/persistence/` | Repositorios Mongo de `users`, `refresh_tokens` y `account_tokens`, `MongoLoginThrottle` y sus fakes `InMemory*` |
 | `infrastructure/http/` | Rutas (manifiesto), esquemas Zod, gestor de cookies y `SessionResolver` |
-| `index.ts` | Composición: rutas, guards (autenticación, CSRF y límites), lectura de sesión y exención del límite general |
+| `index.ts` | `createAuthModule` (rutas, guards de autenticación, CSRF y límites, lectura de sesión y exención del límite general) y `createAuthAdministration` (casos de uso del CLI, sin HTTP ni Argon2) |
 
 Los middlewares genéricos viven en `shared/infrastructure/http/middlewares/` y no importan el módulo: `session.ts` (lectura no bloqueante y `requireSession`) y `csrf.ts` (`createCsrfGuard`). Reciben el verificador de tokens y la resolución del vínculo por parámetro.
 
@@ -60,12 +60,12 @@ Todas `HttpOnly`, `SameSite=Strict` y sin `Domain`. Con `COOKIE_SECURE=true` lle
 | Evento | Cookies |
 |---|---|
 | `GET /auth/csrf` | Fija `csrf_token` solo si cambia |
-| `login` | Fija las tres |
+| `login`, `register` | Fijan las tres. Crean una familia nueva (D-46) |
 | `refresh` correcto | Fija access y refresh |
 | `refresh` con 401 | Limpia access y refresh |
-| `logout` | Limpia las tres, repitiendo `Path` y atributos |
+| `logout`, `sessions/revoke-all` | Limpian las tres, repitiendo `Path` y atributos |
 
-El frontend no lee ninguna cookie: recibe el token CSRF en el body de `GET /auth/csrf` y de `login`.
+El frontend no lee ninguna cookie: recibe el token CSRF en el body de `GET /auth/csrf`, `login` y `register`.
 
 ## CSRF
 
@@ -98,7 +98,7 @@ Cualquier fallo responde 403 `CSRF_INVALID` y emite `abuse.csrf_invalid` con el 
 | Modo | Rutas | Sin sesión |
 |---|---|---|
 | `session` | Mutaciones con sesión | No se llega: antes da 401 la autenticación |
-| `anonymous` | `login` (en F4 también `register`, `register/preview` y `password/reset`) | Espera un token `anon`. Con sesión, un token `anon` da 403 (REQ-C01) |
+| `anonymous` | `login`, `register`, `register/preview` y `password/reset` | Espera un token `anon`. Con sesión, un token `anon` da 403 (REQ-C01) |
 | `family` | `refresh` | 401 antes de comprobar CSRF |
 | `conditional` | `logout` | No se comprueba |
 
@@ -123,14 +123,105 @@ Parámetros fijos en `Argon2PasswordHasher` (D-36): `m = 19 MiB`, `t = 2`, `p = 
 
 Si cambian los parámetros, el hash de cada usuario se rehace en su siguiente login. Hay que medirlos en el VPS antes del primer despliegue.
 
+## Alta, recuperación y cuenta
+
+No hay registro público ni envío de email: un administrador genera los enlaces con el CLI y los entrega por un canal propio.
+
+### Tokens de cuenta
+
+- **Tipos:** `invite` (alta, 7 días) y `password_reset` (recuperación, 1 hora).
+- **Formato:** 256 bits en base64url, en el fragmento del enlace (`#token=…`). El fragmento no viaja al servidor ni queda en los logs de acceso; el frontend lo lee y lo envía en el body.
+- **Almacenamiento:** en `account_tokens` solo se guarda su SHA-256 (D-38). El token en claro no está en la base de datos ni en los logs.
+- **Un solo uso:** se consume con un `findOneAndUpdate` condicional (`usedAt: null`, sin caducar). De dos peticiones simultáneas, solo una gana.
+- **Errores:** caducado, usado, de otro tipo o desconocido dan el mismo 422 `ACCOUNT_TOKEN_INVALID`.
+
+### Flujos
+
+| Ruta | Orden | Resultado |
+|---|---|---|
+| `POST /auth/register/preview` | Token `invite` vigente (422) | 200 `{ email }`, sin consumir el token (D-01) |
+| `POST /auth/register` | Token (422) → política (400) → email ya registrado (409) → consumo (422) → alta → sesión | 201 `{ user, csrfToken }` y las tres cookies. El email sale del token: enviar `email` en el body da 400 |
+| `POST /auth/password/reset` | Token `password_reset` (422) → cuenta existente y no anonimizada (422) → política (400) → consumo → nuevo hash → evento → revocar todas las familias | 204 sin sesión (D-27) |
+| `POST /auth/password` | Sesión (401) → CSRF (403) → política sobre `newPassword` (400) → contraseña actual (422 `INVALID_CURRENT_PASSWORD`, D-16) → nuevo hash → revocar las demás familias | 204. La sesión actual sigue viva (REQ-A05) |
+| `POST /auth/sessions/revoke-all` | Sesión → CSRF | 204. Revoca todas, incluida la actual, y limpia las tres cookies (D-30) |
+
+Fallos a medias (§4.5, D-07):
+
+- **Alta:** si falla la creación del usuario, el token ya está consumido y el administrador genera otro enlace. Si falla la sesión, la cuenta existe y se entra con login.
+- **Recuperación:** si falla la revocación, la contraseña ya está cambiada y el evento registrado; se responde 500 y el usuario puede cerrar todas las sesiones desde la app.
+- **Cambio:** si falla la revocación, se responde 500 y el usuario repite.
+
+### Política de contraseñas
+
+D-05. Todo fallo es 400 `VALIDATION_ERROR` sobre el campo de la contraseña (`password` en alta y recuperación, `newPassword` en el cambio), con el mismo formato que los errores de Zod.
+
+| Regla | Dónde |
+|---|---|
+| 15 a 128 caracteres, sin reglas de composición | Zod, en la ruta |
+| No estar en la lista de contraseñas comunes | `PasswordPolicy`, en el caso de uso |
+| No coincidir con el email | `PasswordPolicy`: el email sale del token o de la cuenta, no del body |
+| No coincidir con el nombre | `PasswordPolicy` |
+
+Las tres últimas no distinguen mayúsculas.
+
+### Lista de contraseñas comunes
+
+`backend/data/common-passwords.txt` (D-36). La imagen `prod` la copia a `/app/data/` y el backend la carga en memoria al arrancar.
+
+| Punto | Valor |
+|---|---|
+| Origen | [`danielmiessler/SecLists`](https://github.com/danielmiessler/SecLists), `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt`: las 1 000 000 contraseñas más frecuentes de la recopilación de Mark Burnett (2015) |
+| Versión | commit `71e15663e90f800cfe7b48dd321387537316fb6a` (2026-12-09) |
+| SHA-256 del original | `424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51` |
+| Licencia | MIT, Copyright (c) 2018 Daniel Miessler. El texto está en `backend/data/common-passwords.LICENSE` |
+| Filtrado | Sin `\r`; de 15 a 128 caracteres (las más cortas ya las rechaza la longitud); en minúsculas; sin duplicados, en orden de bytes |
+| Resultado | 10 898 entradas, 192 KB, todas ASCII imprimible |
+| SHA-256 del filtrado | `cbdc28a68ea4bc20d214755fb333d816c55ceada6cc3da3bd9b70ecea42aead0`. Un test lo comprueba: cambiar el fichero exige actualizar este documento |
+
+Para regenerarla (descarga desde `api.github.com`, en la lista de salida del devcontainer):
+
+```sh
+REF=71e15663e90f800cfe7b48dd321387537316fb6a
+gh api -H 'Accept: application/vnd.github.raw' \
+  "repos/danielmiessler/SecLists/contents/Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt?ref=$REF" \
+  | tr -d '\r' | awk 'length($0)>=15 && length($0)<=128' | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u \
+  > backend/data/common-passwords.txt
+```
+
+## Comandos de administración
+
+CLI en `backend/src/cli/` (§8.12). Usa la misma validación de configuración que la API y se ejecuta en el contenedor `backend` en marcha, que ya tiene `backend.env` (S-09). No escribe en disco: funciona en la imagen `prod` con `read_only`, `cap_drop: [ALL]` y `tmpfs` solo en `/tmp`.
+
+| Entorno | Invocación |
+|---|---|
+| Producción y E2E | `docker compose exec -T backend node dist/cli/index.js <comando> <email>` |
+| Desarrollo | `docker compose exec -T backend npx --no tsx src/cli/index.ts <comando> <email>` |
+
+Los `make admin-*` llaman a esa invocación (ver [`makefile.md`](../infrastructure/makefile.md)). Solo los ejecuta una persona.
+
+| Comando | Acción | stdout |
+|---|---|---|
+| `invite-user <email>` | Token `invite` de 7 días. Si ya existe una cuenta con ese email, error y sin enlace (D-42) | `APP_URL/register#token=…` |
+| `reset-password <email>` | Token `password_reset` de 1 hora. Sin cuenta (o anonimizada), error | `APP_URL/reset-password#token=…` |
+| `disable-user <email>` | Fija `disabledAt` y revoca todas las familias. Idempotente | `Cuenta desactivada y sesiones revocadas` |
+| `enable-user <email>` | Quita `disabledAt`. Idempotente | `Cuenta reactivada` |
+
+**Contrato de salida** (S-12, B6):
+
+- stdout lleva solo el enlace o la confirmación, en una línea, sin pasar por el logger. `make e2e` captura el enlace tal cual.
+- Los logs, los eventos (`account.disabled`, `account.enabled`) y los errores van a stderr (D-15). Hasta que se decida el transporte de logs, los eventos del CLI no llegan al destino externo.
+- Códigos de salida: `0` si va bien; `1` si falla la operación (cuenta existente, cuenta inexistente, configuración o base de datos); `2` si el uso no es válido (comando desconocido, falta el email o no es válido).
+
+`seed` (D-12) no existe todavía.
+
 ## Límites de tasa
 
 | Ruta | Límite |
 |---|---|
-| `POST /auth/login` | `auth-strict`: 10/min por IP, contador compartido (§8.5) |
+| `POST /auth/login`, `/auth/register`, `/auth/register/preview`, `/auth/password`, `/auth/password/reset` | `auth-strict`: 10/min por IP, **un solo contador** para todas (§8.5); `DELETE /auth/me` se sumará en F8 |
 | `POST /auth/refresh` con cookie vigente | 30/min por familia. No cuenta en el límite general (D-45) |
 | `POST /auth/refresh` sin cookie vigente | 60/min por IP, con el límite sin sesión (contador propio de esta ruta) |
-| `GET /auth/csrf`, `POST /auth/logout`, `GET /auth/me` | Solo el general |
+| `GET /auth/csrf`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/sessions/revoke-all` | Solo el general |
 
 ## Eventos de seguridad
 
@@ -138,9 +229,13 @@ Si cambian los parámetros, el hash de cada usuario se rehace en su siguiente lo
 |---|---|---|
 | `auth.login.succeeded` | Login correcto | `success` |
 | `auth.login.failed` | Credenciales no válidas (`details.reason: invalid_credentials`) | `failure` |
+| `auth.registered` | Alta por invitación | `success` |
 | `auth.logout` | Logout con sesión | `success` |
+| `auth.password.changed` | Cambio de contraseña | `success` |
+| `auth.password.reset` | Recuperación de contraseña (antes de revocar las sesiones) | `success` |
 | `session.refresh.reused` | Refresh rotado reutilizado fuera de la gracia | `failure` |
-| `session.family.revoked` | Revocación de la familia por reutilización (`details.reason: refresh_reused`) | `success` |
+| `session.family.revoked` | Revocación por reutilización (`details.reason: refresh_reused`) o por `revoke-all` (`revoke_all`) | `success` |
+| `account.disabled`, `account.enabled` | `disable-user`, `enable-user` (CLI: `ip` y `requestId` nulos, a stderr) | `success` |
 | `abuse.csrf_invalid` | Rechazo CSRF (`details.reason`) | `failure` |
 | `abuse.rate_limited` | 429 por IP (`details.limiter: auth-strict`, `refresh`…) o por cuenta (`login-account`) | `failure` |
 
@@ -158,6 +253,11 @@ Rotar los dos primeros no cierra las sesiones: el refresh es opaco. Para expulsa
 |---|---|
 | `src/modules/auth/application/useCases.test.ts` | Casos de uso con fakes: login, retardo, rehash, rotación, gracia, reutilización, D-35, caducidad de la familia, logout, `me` y token CSRF |
 | `src/modules/auth/infrastructure/security/security.test.ts` | REQ-A09, formato y caducidad del token CSRF, tokens opacos, parámetros y cola de Argon2, hash ficticio con espía |
-| `src/modules/auth/infrastructure/persistence/mongo.test.ts` | Repositorios contra `mongod`: rotación atómica con 20 peticiones simultáneas, revocación idempotente, escala del retardo, HMAC y caducidad de `login_attempts` |
+| `src/modules/auth/infrastructure/persistence/mongo.test.ts` | Repositorios contra `mongod`: rotación atómica con 20 peticiones simultáneas, revocación idempotente, escala del retardo, HMAC y caducidad de `login_attempts`; consumo atómico de `account_tokens`, índice único de `users` y `revokeAllForUser` |
 | `test/api/auth.test.ts` | Criterios de F3 de punta a punta: REQ-A01 a A04, A06, A08, A09, REQ-C01 a C03, cookies con y sin `COOKIE_SECURE`, CSRF por origen, límites, D-21 y logs sin secretos |
+| `src/modules/auth/application/accountUseCases.test.ts` | Alta, vista previa, recuperación, cambio, revoke-all y comandos de administración con fakes, incluidos D-42 y el fallo a medias de la recuperación |
+| `src/modules/auth/domain/PasswordPolicy.test.ts` | Reglas de la política sin distinguir mayúsculas |
+| `src/modules/auth/infrastructure/security/FileCommonPasswordList.test.ts` | SHA-256 y filtrado de la lista común |
+| `test/api/account.test.ts` | Criterios de F4: REQ-A05, REQ-A07 (14, 15, 128 y 129 caracteres, común, email y nombre en las tres rutas), token de un solo uso con peticiones simultáneas, `email` en el body, token en claro, bloqueo y desbloqueo, límite compartido |
 | `test/api/matrix.test.ts` | Matriz de autorización generada desde el manifiesto y arnés de REQ-Z02 |
+| `test/cli/cli.test.ts` | Contrato del CLI: stdout solo con el enlace, D-42, códigos 0, 1 y 2, configuración sin secretos y proceso real |

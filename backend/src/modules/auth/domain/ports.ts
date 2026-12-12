@@ -1,7 +1,8 @@
 import type { Id } from '#src/shared/domain/types.js';
 
+import type { AccountToken, AccountTokenType, NewAccountToken } from '#src/modules/auth/domain/AccountToken.js';
 import type { NewRefreshToken, RefreshToken } from '#src/modules/auth/domain/RefreshToken.js';
-import type { User } from '#src/modules/auth/domain/User.js';
+import type { NewUser, User } from '#src/modules/auth/domain/User.js';
 
 /** Puertos del módulo `auth` (plan-backend F3, tarea 1). Los implementa `infrastructure`. */
 
@@ -11,6 +12,10 @@ export interface UserRepository {
   /** El propio usuario de la sesión: en `auth` el actor es siempre el dueño de la cuenta. */
   findById(id: Id): Promise<User | null>;
   updatePasswordHash(id: Id, passwordHash: string, now: Date): Promise<void>;
+  /** Crea la cuenta. Lanza `EmailAlreadyRegisteredError` si el email ya existe (índice único). */
+  create(user: NewUser): Promise<User>;
+  /** Fija o quita `disabledAt`. */
+  setDisabledAt(id: Id, disabledAt: Date | null, now: Date): Promise<void>;
 }
 
 export interface RefreshTokenRepository {
@@ -28,6 +33,8 @@ export interface RefreshTokenRepository {
   isFamilyRevoked(familyId: Id): Promise<boolean>;
   /** Un token vigente de la familia, o `null` si no queda ninguno. */
   findCurrentInFamily(familyId: Id, now: Date): Promise<RefreshToken | null>;
+  /** Revoca todas las familias del usuario, salvo `exceptFamilyId` si se indica. Idempotente. */
+  revokeAllForUser(userId: Id, now: Date, exceptFamilyId?: Id): Promise<void>;
 }
 
 export interface PasswordHasher {
@@ -78,4 +85,21 @@ export interface OpaqueTokenGenerator {
   /** 256 bits aleatorios en base64url y su hash. */
   generate(): OpaqueToken;
   hashOf(value: string): string;
+}
+
+export interface AccountTokenRepository {
+  insert(token: NewAccountToken): Promise<void>;
+  /** Token del tipo indicado, sin usar y sin caducar; `null` en cualquier otro caso. */
+  findUsable(tokenHash: string, type: AccountTokenType, now: Date): Promise<AccountToken | null>;
+  /**
+   * Marca el token como usado si sigue sin usar y sin caducar (`findOneAndUpdate` condicional,
+   * §4.5). `true` si esta llamada lo ha consumido: de dos peticiones simultáneas, solo una gana.
+   */
+  consume(tokenHash: string, type: AccountTokenType, now: Date): Promise<boolean>;
+}
+
+/** Lista local de contraseñas comunes (D-36), ya en minúsculas. */
+export interface CommonPasswordList {
+  /** `password` debe llegar en minúsculas. */
+  contains(password: string): boolean;
 }

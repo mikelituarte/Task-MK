@@ -27,12 +27,13 @@ RUN node_modules/.bin/tsc -p tsconfig.build.json \
  && npm prune --omit=dev --ignore-scripts \
  && npm cache clean --force
 
-# Producción: solo dist/, package.json (lo necesitan los imports #src/*, D-02) y
-# dependencias de producción. Ficheros de root, de solo lectura para el usuario node.
+# Producción: solo dist/, data/ (lista de contraseñas comunes, D-36), package.json (lo
+# necesitan los imports #src/*, D-02) y dependencias de producción. Ficheros de root, de solo lectura para el usuario node.
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS prod
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/data ./data
 COPY package.json ./
 USER node
 EXPOSE 3000
