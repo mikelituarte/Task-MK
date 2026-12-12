@@ -27,17 +27,20 @@ export interface AccountAdministrationDependencies {
   appUrl: string;
 }
 
-const LINK_PATHS: Readonly<Record<AccountTokenType, string>> = {
-  invite: '/register',
-  password_reset: '/reset-password',
-};
+interface LinkKind {
+  type: AccountTokenType;
+  path: string;
+}
+
+const INVITE_LINK: LinkKind = { type: 'invite', path: '/register' };
+const RESET_LINK: LinkKind = { type: 'password_reset', path: '/reset-password' };
 
 const CLI_AUDIT = { ip: null, requestId: null } as const;
 
 /** Enlace con el token en el fragmento (`#token=…`): el fragmento no viaja al servidor ni a los logs de acceso. */
 const issueLink = async (
   deps: AccountAdministrationDependencies,
-  type: AccountTokenType,
+  { type, path }: LinkKind,
   email: string,
 ): Promise<string> => {
   const now = deps.clock.now();
@@ -48,7 +51,7 @@ const issueLink = async (
     email,
     expiresAt: new Date(now.getTime() + ACCOUNT_TOKEN_TTL_SECONDS[type] * 1000),
   });
-  return `${deps.appUrl}${LINK_PATHS[type]}#token=${token.value}`;
+  return `${deps.appUrl}${path}#token=${token.value}`;
 };
 
 const findExisting = async (users: UserRepository, email: string): Promise<User> => {
@@ -68,7 +71,7 @@ export class IssueInviteLink {
     if ((await this.deps.users.findByEmail(email)) !== null) {
       throw new EmailAlreadyRegisteredError();
     }
-    return issueLink(this.deps, 'invite', email);
+    return issueLink(this.deps, INVITE_LINK, email);
   }
 }
 
@@ -78,7 +81,7 @@ export class IssuePasswordResetLink {
 
   async execute(input: { email: string }): Promise<string> {
     const user = await findExisting(this.deps.users, input.email);
-    return issueLink(this.deps, 'password_reset', user.email);
+    return issueLink(this.deps, RESET_LINK, user.email);
   }
 }
 

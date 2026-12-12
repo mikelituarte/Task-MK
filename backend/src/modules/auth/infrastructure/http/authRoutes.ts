@@ -64,16 +64,14 @@ const auditOf = (req: Request): AuditContext => ({ ip: req.ip ?? null, requestId
  * Un fallo de la política de contraseñas es un 400 `VALIDATION_ERROR` sobre el campo de la
  * contraseña de cada ruta (D-05), con el mismo formato que los errores de Zod.
  */
-const mapPolicyErrorTo = async <T>(field: string, operation: () => Promise<T>): Promise<T> => {
-  try {
-    return await operation();
-  } catch (error) {
+const rethrowPolicyErrorOn =
+  (field: string) =>
+  (error: unknown): never => {
     if (error instanceof PasswordPolicyError) {
       throw new HttpError('VALIDATION_ERROR', 'La petición no es válida', [{ field, message: error.message }]);
     }
     throw error;
-  }
-};
+  };
 
 /**
  * Rutas de `auth` (plan-backend §8.1; `DELETE /auth/me` llega en F8). Controllers finos: validan (en el manifiesto),
@@ -194,9 +192,9 @@ export const createAuthRoutes = (
       schemas: { query: emptyQuerySchema, body: registerBodySchema },
       handler: async (req, res) => {
         const body = req.validated.body as RegisterBody;
-        const { user, session } = await mapPolicyErrorTo('password', () =>
-          useCases.register.execute({ ...body, audit: auditOf(req) }),
-        );
+        const { user, session } = await useCases.register
+          .execute({ ...body, audit: auditOf(req) })
+          .catch(rethrowPolicyErrorOn('password'));
         cookies.setSession(res, session);
         cookies.set(res, 'csrf', session.csrf);
         res
@@ -234,9 +232,9 @@ export const createAuthRoutes = (
         }
         const { userId, sessionId } = req.session;
         const body = req.validated.body as ChangePasswordBody;
-        await mapPolicyErrorTo('newPassword', () =>
-          useCases.changePassword.execute({ ...body, userId, sessionId, audit: auditOf(req) }),
-        );
+        await useCases.changePassword
+          .execute({ ...body, userId, sessionId, audit: auditOf(req) })
+          .catch(rethrowPolicyErrorOn('newPassword'));
         res.status(204).end();
       },
     },
@@ -251,7 +249,7 @@ export const createAuthRoutes = (
       schemas: { query: emptyQuerySchema, body: resetPasswordBodySchema },
       handler: async (req, res) => {
         const body = req.validated.body as ResetPasswordBody;
-        await mapPolicyErrorTo('password', () => useCases.resetPassword.execute({ ...body, audit: auditOf(req) }));
+        await useCases.resetPassword.execute({ ...body, audit: auditOf(req) }).catch(rethrowPolicyErrorOn('password'));
         res.status(204).end();
       },
     },
