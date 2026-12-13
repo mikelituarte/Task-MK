@@ -2,7 +2,7 @@
 
 Paquete `frontend/`: SPA en React 19 y TypeScript, construida con Vite 8, sobre Node.js 26 en desarrollo (`node:26-alpine`, ver [`docs/infrastructure/stack.md`](../infrastructure/stack.md)).
 
-El núcleo compartido (errores, configuración y cliente HTTP con CSRF y refresh) se describe en [`http-client.md`](http-client.md).
+El núcleo compartido (errores, configuración y cliente HTTP con CSRF y refresh) se describe en [`http-client.md`](http-client.md), y el armazón de la aplicación (providers, router, guards, layouts, tema y errores) en [`app-shell.md`](app-shell.md).
 
 ## Dependencias (SEC-009)
 
@@ -30,7 +30,7 @@ Reglas:
 | `clsx` | 2.1.1 | 2024-04-23 | Utilidad `cn` de shadcn | lukeed/clsx | 2018 | 1 | MIT |
 | `tailwind-merge` | 3.7.1 | 2026-11-19 | Utilidad `cn` de shadcn | dcastil/tailwind-merge | 2021 | 1 | MIT |
 | `class-variance-authority` | 0.7.1 | 2024-11-26 | Variantes de componentes shadcn | joe-bell/cva | 2022 | 1 | Apache-2.0 |
-| `lucide-react` | 1.83.0 | 2026-11-28 | Iconos de shadcn | lucide-icons/lucide | 2020 | 1 | ISC |
+| `lucide-react` | 1.84.0 | 2026-11-29 | Iconos de shadcn | lucide-icons/lucide | 2020 | 1 | ISC |
 | `radix-ui` | 1.8.1 | 2026-10-12 | Primitivas de Radix (paquete único que importan los componentes de shadcn) | radix-ui/primitives | 2022 | 2 | MIT |
 | `sonner` | 2.0.8 | 2026-08-09 | Toasts (componente de shadcn) | emilkowalski/sonner | 2023 | 1 | MIT |
 
@@ -66,9 +66,9 @@ Decisiones del 2026-12-06:
 
 - **TypeScript 6.0.3, no 7.x.** `typescript-eslint` 8.74.0 admite `typescript >=4.8.4 <6.1.0`. Igual que en el backend.
 - **`react-router-dom` 7.18.7.** Es el paquete nombrado en el plan y sigue recibiendo parches. React Router 8 solo se publica como `react-router`, que sería una dependencia nueva.
-- **Sin `next-themes`.** El componente `sonner` que genera shadcn lo importa para leer el tema. Al generarlo (F3) se adapta ese único fichero para que use el `themeStore` propio, en vez de añadir una segunda fuente de verdad del tema.
+- **Sin `next-themes`.** El componente `sonner` de shadcn lo importa para leer el tema. En F3 se adaptó ese único fichero para que use el `themeStore` propio, en vez de añadir una segunda fuente de verdad del tema (ver «shadcn/ui y estilos»).
 - **Sin `eslint-plugin-react`.** Solo es compatible con ESLint hasta la 9.7. Las reglas de seguridad de JSX se escriben con `no-restricted-syntax`.
-- **Sin la CLI de `shadcn` como dependencia.** `components.json` se escribe a mano. Generar componentes con `npx shadcn add` descarga del registro `ui.shadcn.com`, que no está en la lista de salida del devcontainer: hay que resolverlo antes de F3.
+- **Sin la CLI de `shadcn` como dependencia.** `components.json` se escribe a mano. `npx shadcn add` descargaría la CLI sin versión fija y pediría el registro a `ui.shadcn.com`, que no está en la lista de salida del devcontainer. Decisión de F3 (2026-12-13): los componentes se copian a mano del repositorio oficial en GitHub, fijados a un commit (ver «shadcn/ui y estilos»).
 
 ### Avisos conocidos de `npm audit`
 
@@ -143,8 +143,26 @@ En todo `src`. Prohibido desactivarlas con `eslint-disable` (plan-frontend §3.7
 
 - `components.json`: estilo `new-york`, Tailwind 4 con variables CSS, iconos `lucide`, alias a `@/shared/ui`, `@/shared/lib` (`utils` exporta `cn`) y `@/shared/hooks`. `registries` vacío: solo el registro oficial.
 - Los ficheros generados en `shared/ui` conservan el nombre y la estructura de shadcn (D-05).
+- `index.html` sin scripts ni estilos inline (CSP `script-src 'self'`). Lo comprueba `test/static/indexHtml.test.ts`.
 - Fuentes: la pila del sistema de Tailwind (`font-sans`). Ninguna fuente de un CDN: la CSP (`font-src 'self'`) lo impide.
-- `index.html` sin scripts ni estilos inline (CSP `script-src 'self'`).
+
+### Origen de los componentes (F3)
+
+Copiados a mano, sin la CLI, del repositorio oficial [`shadcn-ui/ui`](https://github.com/shadcn-ui/ui) (licencia MIT), fijados al commit `503a3a57aec9a3817e37f90aa0817b1fabd284d0` (2026-08-31). Es el último anterior a `c257f688`, que cambia `import { cn } from "@/lib/utils"` por el paquete npm `cn` (no aprobado). Para estos ficheros es la única diferencia entre los dos commits.
+
+| Fichero en `frontend/src/shared/ui/` | Origen en el repositorio |
+|---|---|
+| `alert-dialog.tsx`, `badge.tsx`, `button.tsx`, `card.tsx`, `dialog.tsx`, `dropdown-menu.tsx`, `input.tsx`, `label.tsx`, `select.tsx`, `sheet.tsx`, `skeleton.tsx`, `sonner.tsx`, `table.tsx`, `textarea.tsx` | `apps/v4/registry/new-york-v4/ui/<nombre>.tsx` |
+| Variables de color de `src/index.css` (`@theme inline`, `:root`, `.dark`, `@layer base`) | `apps/v4/public/r/colors/neutral.json` (`cssVarsV4`), con el formato que escribe la CLI para Tailwind 4 |
+
+Se descargan con `gh api "repos/shadcn-ui/ui/contents/<ruta>?ref=<commit>" -H "Accept: application/vnd.github.raw"` (`api.github.com` está en la lista de salida). Se aplican las mismas transformaciones que haría la CLI con `components.json`:
+
+- `@/lib/utils` → `@/shared/lib/utils` y `@/registry/new-york-v4/ui/button` → `@/shared/ui/button`;
+- sin la directiva `"use client"` (`rsc: false`).
+
+Única variante (D-05), en `sonner.tsx`: el tema sale de `useThemeStore` en vez de `useTheme` de `next-themes`, y sobra la aserción de tipo `theme as ToasterProps["theme"]` (el tipo del store ya coincide; `typescript-eslint` la marca como innecesaria). Las dependencias que piden (`radix-ui`, `lucide-react`, `class-variance-authority`, `sonner`) ya estaban aprobadas.
+
+Los catorce ficheros están en `.prettierignore` para que sigan idénticos al origen y se puedan comparar con él. Para actualizarlos, se elige un commit nuevo, se vuelven a descargar y se revisa el diff completo antes de aplicarlo.
 
 ## Scripts (plan-frontend §7.8)
 
