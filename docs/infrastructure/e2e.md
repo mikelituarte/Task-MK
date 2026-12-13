@@ -60,11 +60,7 @@ Con `app` y `data` internas, `backend` no tiene salida a Internet. Se comprobó 
 
 H4 (BE-F3: login, cookies y CSRF) y H6 (BE-F4: CLI `invite-user`) están cerrados desde INF-7, parte B: `verify-edge` comprueba REQ-I02 y las cookies con prefijo, y `make e2e` genera la invitación para Playwright. Se verificó el 2026-12-13 con 0 fallos y 0 avisos.
 
-### Pendiente
-
-| Hito | Qué falta | Qué cambia en E2E |
-|---|---|---|
-| H5 (FE-F4: tests en `frontend/e2e/`) | Ejecutar `smoke-csp` en `make e2e` con el Chromium de Debian del devcontainer reconstruido. Ya están el spec, la fixture de violaciones de CSP y `ignoreHTTPSErrors` solo en E2E (ver [`docs/frontend/auth.md`](../frontend/auth.md#e2e-humo-de-csp-frontende2e)) | Playwright corre dentro de `make e2e`. REQ-C06: ninguna violación de CSP en consola (V-01). Si `style-src` falla, se reporta antes de tocar la CSP; nunca `'unsafe-inline'` en `script-src`. Se comprobará si Chromium necesita librerías del sistema que no tiene el devcontainer |
+H5 (FE-F4) está cerrado desde el 2026-12-13. Playwright corre dentro de `make e2e` con el Chromium 156 de Debian del devcontainer, sin librerías del sistema adicionales. `smoke-csp` pasa sin violaciones de CSP (REQ-C06, V-01): `style-src 'self'` no necesitó cambios. La primera ejecución detectó una violación de `script-src` causada por zod, que se corrigió en el frontend sin tocar la CSP. El spec, la fixture y el certificado (`ignoreHTTPSErrors`, solo en E2E) se describen en [`docs/frontend/auth.md`](../frontend/auth.md#e2e-humo-de-csp-frontende2e). Los demás specs de Playwright llegan con FE-F8.
 
 #### Chromium en el devcontainer
 
