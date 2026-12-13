@@ -12,9 +12,9 @@ Fase FE-F3. Une el núcleo de [`http-client.md`](http-client.md) con los módulo
 
 | Pieza | Función |
 |---|---|
-| `AppProviders` | `AppErrorBoundary` → `QueryClientProvider` → `SessionStatusProvider` → `RouterProvider`, y el `Toaster`. Registra la reacción a «sesión terminada». |
-| `registerSessionEndedReaction` | Se conecta al punto de registro de F2 (`httpClient.onSessionEnded`). Cuando el cliente termina la sesión (ya ha puesto `hasSession` a falso y pedido un token CSRF nuevo), vacía la caché de React Query, resetea los stores ligados a la sesión y navega a `/login` con `replace`. El tema no se resetea: es una preferencia del dispositivo. |
-| `SessionStatusProvider` / `useSessionStatus` | Estado `loading`, `authenticated` o `anonymous` para los guards. **Provisional hasta FE-F4:** se deriva de `hasSession`. En FE-F4 lo dará `useSession` del módulo `auth` (`GET /auth/me`), que aporta el estado `loading`. |
+| `AppProviders` | `AppErrorBoundary` → `QueryClientProvider` → `AuthProvider` (dependencias del módulo `auth`) → `SessionStatusProvider` → `RouterProvider`, y el `Toaster`. Registra la reacción a «sesión terminada». |
+| `registerSessionEndedReaction` | Se conecta al punto de registro de F2 (`httpClient.onSessionEnded`). Cuando el cliente termina la sesión (ya ha puesto `hasSession` a falso y pedido un token CSRF nuevo), vacía la caché de React Query, resetea los stores ligados a la sesión y navega a `/login` con `replace`. El tema no se resetea: es una preferencia del dispositivo. En las rutas públicas (`/login`, `/register`, `/reset-password`, en `app/paths.ts`) no navega: un `hasSession` antiguo que termina en 401 al abrir un enlace con token haría perder el token. La usan logout, cerrar todas las sesiones y la baja (FE-F4). |
+| `SessionStatusProvider` / `useSessionStatus` | Estado `loading`, `authenticated` o `anonymous` para los guards. Sale de `useSession` del módulo `auth` ([`auth.md`](auth.md#estado-de-sesión)), a través de su `index.ts`: los guards no conocen el módulo. Con la prop `status`, los tests de rutas lo fijan. |
 | `AppErrorBoundary` | Errores fuera del router: muestra un error genérico y un botón para recargar. |
 
 `shared` sigue sin importar de `app`: la reacción se registra desde `app` en el cliente HTTP de `shared`.
@@ -33,9 +33,10 @@ Fase FE-F3. Une el núcleo de [`http-client.md`](http-client.md) con los módulo
 | `/projects/:projectId/tasks`, con `:taskId` anidada (panel lateral `Sheet`) | Protegida | `tasks` |
 | `*` | — | 404 |
 
-- **Guards.** `ProtectedRoute` muestra un loader mientras la sesión está en `loading`, y sin sesión redirige a `/login` con `state.from`. `PublicOnlyRoute` redirige a `/projects` con sesión.
+- **Guards.** `ProtectedRoute` muestra un loader mientras la sesión está en `loading`, y sin sesión redirige a `/login` con `state.from`. `PublicOnlyRoute`, con sesión, redirige con `replace` a ese `state.from` (solo si es una ruta interna: empieza por `/` y no por `//` ni `/\`) o a `/projects`; la redirección quita también el fragmento de un enlace con token.
 - **Carga diferida (D-35).** Cada página es un `React.lazy` sobre el barril `modules/<ctx>/ui/pages/<ctx>Pages.ts`, que solo importa el router: cada módulo genera un chunk propio (`authPages-*.js`, `projectsPages-*.js`, `tasksPages-*.js`). `modules/<ctx>/index.ts` no exporta páginas. Sin `export default`: el `lazy` envuelve el export con nombre.
-- **Páginas provisionales.** Un título y un aviso hasta que llegue la fase de cada módulo (FE-F4 a FE-F7).
+- **Páginas provisionales.** Un título y un aviso hasta que llegue la fase de cada módulo (FE-F5 a FE-F7). Las de `auth` son reales desde FE-F4.
+- **Logout.** `AppLayout` tiene el botón «Cerrar sesión» junto al selector de tema (`useLogout` del módulo `auth`).
 
 ## Página de componentes (`/dev/ui`, solo en desarrollo)
 

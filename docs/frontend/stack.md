@@ -2,7 +2,7 @@
 
 Paquete `frontend/`: SPA en React 19 y TypeScript, construida con Vite 8, sobre Node.js 26 en desarrollo (`node:26-alpine`, ver [`docs/infrastructure/stack.md`](../infrastructure/stack.md)).
 
-El núcleo compartido (errores, configuración y cliente HTTP con CSRF y refresh) se describe en [`http-client.md`](http-client.md), y el armazón de la aplicación (providers, router, guards, layouts, tema y errores) en [`app-shell.md`](app-shell.md).
+El núcleo compartido (errores, configuración y cliente HTTP con CSRF y refresh) se describe en [`http-client.md`](http-client.md), el armazón de la aplicación (providers, router, guards, layouts, tema y errores), en [`app-shell.md`](app-shell.md), y el módulo `auth` y el arnés de E2E, en [`auth.md`](auth.md).
 
 ## Dependencias (SEC-009)
 
@@ -52,7 +52,7 @@ Reglas:
 | `@testing-library/user-event` | 14.6.13 | 2026-11-18 | Interacción del usuario en tests | testing-library/user-event | 2019 | 18 | MIT |
 | `@testing-library/jest-dom` | 8.0.0 | 2026-11-19 | *Matchers* del DOM (exige Vitest 5) | testing-library/jest-dom | 2019 | 18 | MIT |
 | `msw` | 3.0.8 | 2026-11-26 | Simulación de la API en tests | mswjs/msw | 2018 | 1 | MIT |
-| `@playwright/test` | 1.65.1 | 2026-11-13 | E2E (F8) | microsoft/playwright | 2020 | 5 | Apache-2.0 |
+| `@playwright/test` | 1.65.1 | 2026-11-13 | E2E (humo de CSP en F4, resto en F8) | microsoft/playwright | 2020 | 5 | Apache-2.0 |
 | `eslint` | 10.16.0 | 2026-11-27 | Lint | eslint/eslint | 2013 | 2 | MIT |
 | `eslint-plugin-boundaries` | 7.4.5 | 2026-11-25 | Reglas de dependencia entre capas | javierbrea/eslint-plugin-boundaries | 2020 | 1 | MIT |
 | `typescript-eslint` | 8.74.0 | 2026-11-23 | Parser y reglas de TypeScript | typescript-eslint/typescript-eslint | 2019 | 2 | MIT |
@@ -177,7 +177,7 @@ Los catorce ficheros están en `.prettierignore` para que sigan idénticos al or
 | `typecheck` | `tsc --noEmit` |
 | `test` | `vitest run` |
 | `test:watch` | `vitest` |
-| `test:e2e` | `playwright test` (specs en `e2e/`, F8) |
+| `test:e2e` | `playwright test` (specs en `e2e/`: `smoke-csp` desde F4 y el resto en F8; usa el Chromium de `E2E_CHROMIUM_PATH` si está definida, ver [`auth.md`](auth.md#e2e-humo-de-csp-frontende2e)) |
 
 ## Imagen Docker (plan-frontend F1)
 
