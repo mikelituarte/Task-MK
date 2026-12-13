@@ -2,18 +2,19 @@
 //
 // El cliente HTTP ya ha puesto `hasSession` a falso y ha pedido un token CSRF nuevo. Aquí se hace
 // lo que `shared` no puede hacer: vaciar la caché de React Query, resetear los stores con datos de
-// la sesión y redirigir a `/login`.
+// la sesión y redirigir a `/login`. Logout, cerrar todas las sesiones y la baja terminan igual.
 import type { QueryClient } from '@tanstack/react-query';
 
+import { LOGIN_PATH } from '@/app/paths';
 import type { HttpClient } from '@/shared/infrastructure/http';
 
-export const LOGIN_PATH = '/login';
+export { LOGIN_PATH };
 
 export interface SessionEndedDeps {
   readonly httpClient: Pick<HttpClient, 'onSessionEnded'>;
   readonly queryClient: Pick<QueryClient, 'clear'>;
   readonly navigate: (to: string) => void;
-  // Stores de UI ligados a la sesión. El tema no se resetea: es una preferencia del dispositivo.
+  // Stores de UI ligados a la sesión. El tema no se resetea: es una preferencia del dispositivo (D-07).
   readonly resetStores?: readonly (() => void)[];
 }
 

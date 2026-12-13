@@ -40,6 +40,7 @@ export const sharedTexts = {
     projects: 'Proyectos',
     invitations: 'Invitaciones',
     account: 'Cuenta',
+    logout: 'Cerrar sesión',
   },
   pages: {
     notFoundTitle: 'Página no encontrada',
