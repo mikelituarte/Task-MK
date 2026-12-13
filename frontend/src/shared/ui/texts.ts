@@ -15,4 +15,38 @@ export const sharedTexts = {
     server: 'El servidor no está disponible en este momento. Inténtalo de nuevo más tarde.',
     contract: 'Se ha recibido una respuesta inesperada del servidor.',
   },
+  theme: {
+    label: 'Tema',
+    light: 'Claro',
+    dark: 'Oscuro',
+    system: 'Sistema',
+  },
+  states: {
+    loading: 'Cargando…',
+    emptyTitle: 'No hay nada que mostrar',
+    errorTitle: 'Algo ha fallado',
+    unexpectedError: 'Se ha producido un error inesperado.',
+    retry: 'Reintentar',
+    requestId: 'Código de referencia',
+  },
+  pagination: {
+    label: 'Paginación',
+    previous: 'Anterior',
+    next: 'Siguiente',
+    pageOf: (page: number, totalPages: number) => `Página ${page} de ${totalPages}`,
+  },
+  navigation: {
+    main: 'Navegación principal',
+    projects: 'Proyectos',
+    invitations: 'Invitaciones',
+    account: 'Cuenta',
+  },
+  pages: {
+    notFoundTitle: 'Página no encontrada',
+    notFoundDescription: 'La dirección no existe o ya no está disponible.',
+    goHome: 'Ir al inicio',
+    chunkErrorTitle: 'Hay una versión nueva de la aplicación',
+    chunkErrorDescription: 'No se ha podido cargar esta parte de la aplicación. Recarga la página para continuar.',
+    reload: 'Recargar',
+  },
 } as const;
