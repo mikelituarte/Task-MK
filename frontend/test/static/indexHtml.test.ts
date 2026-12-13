@@ -1,25 +1,42 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 // `index.html` sin scripts ni estilos inline (plan-frontend F3; D-12; CSP `script-src 'self'` y
 // `style-src 'self'`): el tema se aplica en main.tsx, no en un script del documento.
-const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+//
+// Se analiza con un parser HTML (el de jsdom), no con expresiones regulares: interpreta el
+// documento igual que un navegador, incluidas variantes como `</script >` o mayúsculas.
+// En el entorno jsdom, import.meta.url no es una URL file:, así que se usa la ruta del fichero.
+const html = readFileSync(path.join(import.meta.dirname, '../../index.html'), 'utf8');
+const doc = new DOMParser().parseFromString(html, 'text/html');
+const elements = [...doc.querySelectorAll('*')];
 
 describe('index.html', () => {
   it('todos los <script> cargan un fichero (sin contenido inline)', () => {
-    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/giu)];
+    const scripts = [...doc.querySelectorAll('script')];
     expect(scripts.length).toBeGreaterThan(0);
-    for (const [, attributes, body] of scripts) {
-      expect(attributes).toMatch(/\bsrc=/u);
-      expect(body?.trim()).toBe('');
+    for (const script of scripts) {
+      expect(script.getAttribute('src')).toBeTruthy();
+      expect(script.textContent.trim()).toBe('');
     }
   });
 
-  it('no tiene <style> ni atributos style ni manejadores on*', () => {
-    expect(html).not.toMatch(/<style\b/iu);
-    expect(html).not.toMatch(/\sstyle\s*=/iu);
-    expect(html).not.toMatch(/\son[a-z]+\s*=/iu);
+  it('no tiene <style>, atributos style ni manejadores on*', () => {
+    expect(doc.querySelectorAll('style')).toHaveLength(0);
+    for (const element of elements) {
+      const attributes = [...element.attributes].map((attribute) => attribute.name.toLowerCase());
+      expect(attributes.filter((name) => name === 'style' || name.startsWith('on'))).toEqual([]);
+    }
+  });
+
+  it('no tiene URL javascript: en atributos', () => {
+    for (const element of elements) {
+      for (const attribute of element.attributes) {
+        expect(attribute.value.trim().toLowerCase().startsWith('javascript:')).toBe(false);
+      }
+    }
   });
 });
