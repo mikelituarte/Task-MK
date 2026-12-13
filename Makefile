@@ -142,7 +142,8 @@ SH_E2E = e2e_compose() { \
       printf '\n==> Playwright contra %s\n' $(E2E_BASE_URL); \
       require_node26; \
       install_deps frontend $(call shq,$(FRONTEND_INSTALL_SCRIPTS)); \
-      (cd frontend && npx --no playwright install chromium && \
+      if [[ -n "$${E2E_CHROMIUM_PATH:-}" ]]; then printf 'Chromium del sistema: %s (sin descarga)\n' "$$E2E_CHROMIUM_PATH"; fi; \
+      (cd frontend && { [[ -n "$${E2E_CHROMIUM_PATH:-}" ]] || npx --no playwright install chromium; } && \
         E2E_BASE_URL=$(E2E_BASE_URL) E2E_INVITE_URL="$$invite_url" E2E_INVITE_EMAIL="$$invite_email" \
         E2E_USER_PASSWORD="$$user_password" npm run test:e2e) || pw_status=$$?; \
     else \
