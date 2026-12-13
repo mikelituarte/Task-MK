@@ -52,6 +52,27 @@ describe('reglas de dependencia (§3.4)', () => {
     expect(rules).toContain('boundaries/dependencies');
   });
 
+  it('el cliente HTTP de shared no puede importar modules ni el punto de entrada', async () => {
+    const rules = await lint(
+      'src/shared/infrastructure/http/x.ts',
+      "import * as auth from '@/modules/auth';\nimport '@/main';\nexport const x = auth;\n",
+    );
+    expect(rules.filter((rule) => rule === 'boundaries/dependencies')).toHaveLength(2);
+  });
+
+  it('el cliente HTTP de shared sí puede usar Axios y otras partes de shared', async () => {
+    const rules = await lint(
+      'src/shared/infrastructure/http/x.ts',
+      "import axios from 'axios';\nimport { API_BASE_URL } from '@/shared/config';\nimport { AppError } from '@/shared/domain';\nexport const x = [axios, API_BASE_URL, AppError];\n",
+    );
+    expect(rules).toEqual([]);
+  });
+
+  it('shared/domain no importa paquetes', async () => {
+    const rules = await lint('src/shared/domain/x.ts', "import { z } from 'zod';\nexport const x = z;\n");
+    expect(rules).toContain('boundaries/dependencies');
+  });
+
   it('ui puede importar shared/ui y el index.ts de otro módulo', async () => {
     const inner = await lint(
       'src/modules/tasks/ui/x.ts',
