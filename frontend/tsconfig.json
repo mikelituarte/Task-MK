@@ -23,5 +23,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "test", "build-plugins", "*.ts"]
+  "include": ["src", "test", "e2e", "build-plugins", "*.ts"]
 }
