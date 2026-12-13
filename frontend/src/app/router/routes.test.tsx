@@ -1,8 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SessionStatusProvider, type SessionStatus } from '@/app/providers/sessionStatus';
+import { createTestAuth, TEST_USER, TestProviders } from '@/app/testing/TestProviders';
 import { sharedTexts } from '@/shared/ui/texts';
 
 import { appRoutes } from './routes';
@@ -10,9 +12,11 @@ import { appRoutes } from './routes';
 function renderAt(path: string, status: SessionStatus) {
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
   render(
-    <SessionStatusProvider status={status}>
-      <RouterProvider router={router} />
-    </SessionStatusProvider>,
+    <TestProviders>
+      <SessionStatusProvider status={status}>
+        <RouterProvider router={router} />
+      </SessionStatusProvider>
+    </TestProviders>,
   );
   return router;
 }
@@ -97,13 +101,68 @@ describe('guards', () => {
     expect(screen.getByRole('status')).toHaveTextContent(sharedTexts.states.loading);
   });
 
-  it('sin status explícito, el estado sale de hasSession', async () => {
-    const router = createMemoryRouter(appRoutes, { initialEntries: ['/projects'] });
+  it('PublicOnlyRoute vuelve al destino que recordó ProtectedRoute', async () => {
+    const router = createMemoryRouter(appRoutes, {
+      initialEntries: [{ pathname: '/login', state: { from: '/projects/p1/settings' } }],
+    });
     render(
-      <SessionStatusProvider>
-        <RouterProvider router={router} />
-      </SessionStatusProvider>,
+      <TestProviders>
+        <SessionStatusProvider status="authenticated">
+          <RouterProvider router={router} />
+        </SessionStatusProvider>
+      </TestProviders>,
     );
+    expect(await heading('Ajustes del proyecto')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/projects/p1/settings');
+  });
+
+  it.each(['//otro.example', '/\\otro.example', 'https://otro.example'])(
+    'PublicOnlyRoute ignora un destino externo (%s)',
+    async (from) => {
+      const router = createMemoryRouter(appRoutes, { initialEntries: [{ pathname: '/login', state: { from } }] });
+      render(
+        <TestProviders>
+          <SessionStatusProvider status="authenticated">
+            <RouterProvider router={router} />
+          </SessionStatusProvider>
+        </TestProviders>,
+      );
+      expect(await heading('Proyectos')).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/projects');
+    },
+  );
+});
+
+describe('estado de sesión del módulo auth', () => {
+  function renderWithAuth(path: string, auth: ReturnType<typeof createTestAuth>) {
+    const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
+    render(
+      <TestProviders auth={auth.deps}>
+        <SessionStatusProvider>
+          <RouterProvider router={router} />
+        </SessionStatusProvider>
+      </TestProviders>,
+    );
+    return router;
+  }
+
+  it('sin hasSession es anónimo sin pedir /auth/me', async () => {
+    const getCurrentUser = vi.fn(() => Promise.resolve(TEST_USER));
+    const router = renderWithAuth('/projects', createTestAuth({ repository: { getCurrentUser } }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(getCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('con hasSession, /auth/me correcto da acceso a las rutas protegidas', async () => {
+    const router = renderWithAuth('/account', createTestAuth({ hasSession: true }));
+    expect(await screen.findByText(TEST_USER.email)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/account');
+  });
+
+  it('el logout del layout termina la sesión y lleva a /login', async () => {
+    const auth = createTestAuth({ hasSession: true });
+    const router = renderWithAuth('/projects', auth);
+    await userEvent.click(await screen.findByRole('button', { name: sharedTexts.navigation.logout }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
   });
 });

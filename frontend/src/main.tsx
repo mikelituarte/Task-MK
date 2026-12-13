@@ -1,3 +1,6 @@
+// Primero: zod sin JIT antes de que se cree ningún esquema (CSP sin `'unsafe-eval'`).
+import '@/shared/config/zodConfig';
+
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 

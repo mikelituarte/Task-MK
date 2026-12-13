@@ -1,9 +1,12 @@
 // Providers de la aplicación (plan-frontend F3, tarea 2): límite de errores global, React Query,
-// estado de sesión, router y toasts. Aquí se registra la reacción a «sesión terminada» de F2.
+// dependencias del módulo auth, estado de sesión, router y toasts. Aquí se registra la reacción a
+// «sesión terminada» de F2.
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { RouterProvider, type DataRouter } from 'react-router-dom';
 
+import { PUBLIC_ONLY_PATHS } from '@/app/paths';
+import { AuthProvider, createAuthDependencies } from '@/modules/auth';
 import type { HttpClient } from '@/shared/infrastructure/http';
 import { Toaster } from '@/shared/ui/sonner';
 
@@ -14,16 +17,23 @@ import { SessionStatusProvider } from './sessionStatus';
 interface AppProvidersProps {
   router: DataRouter;
   queryClient: QueryClient;
-  httpClient: Pick<HttpClient, 'onSessionEnded'>;
+  httpClient: Pick<HttpClient, 'http' | 'startSession' | 'endSession' | 'hasSession' | 'onSessionEnded'>;
 }
 
 export function AppProviders({ router, queryClient, httpClient }: AppProvidersProps) {
+  const auth = useMemo(() => createAuthDependencies(httpClient), [httpClient]);
+
   useEffect(
     () =>
       registerSessionEndedReaction({
         httpClient,
         queryClient,
-        navigate: (to) => void router.navigate(to, { replace: true }),
+        navigate: (to) => {
+          // En una ruta pública (p. ej. un enlace con token) no se navega: se quedaría sin el token.
+          if (!PUBLIC_ONLY_PATHS.includes(router.state.location.pathname)) {
+            void router.navigate(to, { replace: true });
+          }
+        },
       }),
     [httpClient, queryClient, router],
   );
@@ -31,9 +41,11 @@ export function AppProviders({ router, queryClient, httpClient }: AppProvidersPr
   return (
     <AppErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <SessionStatusProvider>
-          <RouterProvider router={router} />
-        </SessionStatusProvider>
+        <AuthProvider value={auth}>
+          <SessionStatusProvider>
+            <RouterProvider router={router} />
+          </SessionStatusProvider>
+        </AuthProvider>
         <Toaster />
       </QueryClientProvider>
     </AppErrorBoundary>

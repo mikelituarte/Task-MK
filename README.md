@@ -8,7 +8,7 @@ Monorepo con `frontend/`, `backend/` e `infrastructure/` (Docker Compose, Caddy 
 
 Toda la documentación está en [`docs/`](docs/):
 
-- [`docs/frontend/`](docs/frontend/): [stack, dependencias y herramientas](docs/frontend/stack.md), [núcleo HTTP](docs/frontend/http-client.md), [armazón de la aplicación](docs/frontend/app-shell.md)
+- [`docs/frontend/`](docs/frontend/): [stack, dependencias y herramientas](docs/frontend/stack.md), [núcleo HTTP](docs/frontend/http-client.md), [armazón de la aplicación](docs/frontend/app-shell.md), [módulo `auth`](docs/frontend/auth.md)
 - [`docs/backend/`](docs/backend/): [stack, dependencias e imagen](docs/backend/stack.md), [núcleo transversal](docs/backend/core.md), [persistencia y migraciones](docs/backend/persistence.md), [autenticación y sesión](docs/backend/authentication.md), [OpenAPI](docs/backend/openapi.yaml)
 - [`docs/infrastructure/`](docs/infrastructure/): [devcontainer](docs/infrastructure/devcontainer.md), [ficheros de entorno y `env-init`](docs/infrastructure/environment.md), [MongoDB](docs/infrastructure/mongodb.md), [convenciones y migraciones](docs/infrastructure/conventions.md), [stack de Compose, producción y Caddy](docs/infrastructure/stack.md), [`Makefile`](docs/infrastructure/makefile.md), [E2E y `verify-edge`](docs/infrastructure/e2e.md)
 - [`docs/security/`](docs/security/)

@@ -17,7 +17,7 @@
 4. **Build** de los targets `prod` de `frontend` y `backend` y de la imagen `migrate`. Con `E2E_NO_BUILD=1` (CI, S-14) se salta y usa las imágenes ya cargadas con la etiqueta `IMAGE_TAG`.
 5. **`up -d --no-build --wait`** con un tiempo límite de 300 s: `mongodb` → `migrate` (termina con 0) → `backend` → `frontend` → `proxy`, todos `healthy`.
 6. **Invitación por CLI** (S-12): `exec -T backend node dist/cli/index.js invite-user e2e-user@example.com` sobre la imagen `prod`. Comprueba que el enlace tiene la forma `https://localhost/register#token=…` y no lo imprime. Genera además una contraseña efímera de 48 caracteres hexadecimales en cada ejecución. Si el CLI falla, `make e2e` falla.
-7. **Playwright:** si hay tests en `frontend/e2e/`, instala las dependencias si falta `node_modules` (`npm ci --ignore-scripts`), instala Chromium de forma explícita (`npx --no playwright install chromium`, sin `--with-deps`) y ejecuta `npm run test:e2e` con `E2E_BASE_URL=https://localhost`, `E2E_INVITE_URL`, `E2E_INVITE_EMAIL` y `E2E_USER_PASSWORD`. Sin tests, se omite con un aviso: no es un fallo.
+7. **Playwright:** si hay tests en `frontend/e2e/`, instala las dependencias si falta `node_modules` (`npm ci --ignore-scripts`), instala Chromium de forma explícita (`npx --no playwright install chromium`, sin `--with-deps`) salvo que exista `E2E_CHROMIUM_PATH` (Chromium del sistema, ver [abajo](#chromium-en-el-devcontainer)), y ejecuta `npm run test:e2e` con `E2E_BASE_URL=https://localhost`, `E2E_INVITE_URL`, `E2E_INVITE_EMAIL` y `E2E_USER_PASSWORD`. Sin tests, se omite con un aviso: no es un fallo.
 8. **`verify-edge`**, después de Playwright, porque agota el límite de tasa de `/auth/login`. Se ejecuta aunque Playwright falle.
 9. **Al terminar, siempre:** si algo falló, vuelca `ps -a` y las últimas 200 líneas de logs de cada servicio. Después ejecuta `down -v --remove-orphans` del proyecto `taskmk-e2e`. Conserva el código de salida: es distinto de 0 si falló cualquier paso.
 
@@ -60,12 +60,16 @@ Con `app` y `data` internas, `backend` no tiene salida a Internet. Se comprobó 
 
 H4 (BE-F3: login, cookies y CSRF) y H6 (BE-F4: CLI `invite-user`) están cerrados desde INF-7, parte B: `verify-edge` comprueba REQ-I02 y las cookies con prefijo, y `make e2e` genera la invitación para Playwright. Se verificó el 2026-12-13 con 0 fallos y 0 avisos.
 
-### Pendiente
+H5 (FE-F4) está cerrado desde el 2026-12-13. Playwright corre dentro de `make e2e` con el Chromium 156 de Debian del devcontainer, sin librerías del sistema adicionales. `smoke-csp` pasa sin violaciones de CSP (REQ-C06, V-01): `style-src 'self'` no necesitó cambios. La primera ejecución detectó una violación de `script-src` causada por zod, que se corrigió en el frontend sin tocar la CSP. El spec, la fixture y el certificado (`ignoreHTTPSErrors`, solo en E2E) se describen en [`docs/frontend/auth.md`](../frontend/auth.md#e2e-humo-de-csp-frontende2e). Los demás specs de Playwright llegan con FE-F8.
 
-| Hito | Qué falta | Qué cambia en E2E |
-|---|---|---|
-| H5 (FE-F4: tests en `frontend/e2e/`) | Los tests de Playwright y su configuración para confiar en la CA interna o ignorar errores de certificado, solo en E2E (§6.3) | Playwright corre dentro de `make e2e`. REQ-C06: ninguna violación de CSP en consola (V-01). Si `style-src` falla, se reporta antes de tocar la CSP; nunca `'unsafe-inline'` en `script-src`. Se comprobará si Chromium necesita librerías del sistema que no tiene el devcontainer |
+#### Chromium en el devcontainer
 
-#### Descarga de Chromium en el devcontainer
+Comprobado el 2026-12-08 y de nuevo el 2026-12-13 con `@playwright/test` 1.65.1: `npx playwright install chromium` falla en el devcontainer. `cdn.playwright.dev` responde con una redirección 307 a `storage.googleapis.com` (Chrome for Testing), que no está en `.devcontainer/egress/allowlist.txt`, y el proxy de salida la rechaza (`ERR_ACCESS_DENIED`).
 
-Comprobado el 2026-12-08 con `@playwright/test` 1.65.1: `npx playwright install chromium` falla en el devcontainer. `cdn.playwright.dev` responde con una redirección 307 a `storage.googleapis.com` (Chrome for Testing), que no está en `.devcontainer/egress/allowlist.txt`, y el proxy de salida la rechaza (`ERR_ACCESS_DENIED`). Hasta que una persona decida (ampliar la lista con aprobación, S-25, u otra vía), Playwright no puede correr en el devcontainer. En CI no afecta, porque los runners tienen salida directa.
+Decisión del 2026-12-13 (FE-F4, vía «a»): no se amplía la lista de salida, porque `storage.googleapis.com` cubre cualquier bucket de GCS. En su lugar:
+
+- la imagen del devcontainer instala el paquete `chromium` de Debian (firmado por Debian, se actualiza al reconstruir la imagen) y define `E2E_CHROMIUM_PATH=/usr/bin/chromium`;
+- con esa variable, `make e2e` no ejecuta `playwright install`, y `frontend/playwright.config.ts` lanza ese binario con `executablePath`;
+- sin la variable (CI, INF-8), se descarga el Chromium de Playwright como antes.
+
+El Chromium de Debian sigue la versión estable y no es el build que fija Playwright (Chrome for Testing 159 en 1.65.1). Si una versión deja de ser compatible, `make e2e` falla en Playwright: se reporta antes de cambiar de vía.
