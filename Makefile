@@ -102,6 +102,9 @@ SH_PACKAGES = run_packages() { \
 # que make e2e nunca toque el proyecto taskmk de desarrollo.
 E2E_PROJECT := taskmk-e2e
 E2E_BASE_URL := https://localhost
+# Usuario de Playwright (S-12): critical-flow lo registra con el enlace de un solo
+# uso. La contraseña es efímera (48 caracteres hex) y nunca se imprime.
+E2E_INVITE_EMAIL := e2e-user@example.com
 
 SH_E2E = e2e_compose() { \
   env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME -u COMPOSE_PROFILES \
@@ -119,7 +122,7 @@ SH_E2E = e2e_compose() { \
     e2e_compose down -v --remove-orphans || { printf 'make e2e: falló down -v de %s\n' $(E2E_PROJECT) >&2; (( status != 0 )) || status=1; }; \
     exit "$$status"; }; \
   run_e2e() { \
-    local f missing=0 pw_status=0 edge_status=0; \
+    local f missing=0 pw_status=0 edge_status=0 invite_email invite_url user_password; \
     for f in backend.env mongodb.env migrate.env compose.env; do [[ -f "infrastructure/env/e2e/$$f" ]] || missing=1; done; \
     if (( missing )); then printf '==> faltan ficheros en infrastructure/env/e2e: make env-init\n'; infrastructure/scripts/env-init; fi; \
     trap e2e_cleanup EXIT; \
@@ -129,12 +132,19 @@ SH_E2E = e2e_compose() { \
     else printf '==> Build de los targets prod\n'; e2e_compose build; fi; \
     printf '==> up --wait\n'; \
     e2e_compose up -d --no-build --wait --wait-timeout 300; \
-    printf '\nAVISO: invitación por CLI omitida: invite-user llega con BE-F4 (H6). Sin E2E_INVITE_*.\n' >&2; \
+    printf '\n==> Invitación por CLI (S-12)\n'; \
+    invite_email=$(E2E_INVITE_EMAIL); \
+    user_password="$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
+    invite_url="$$(e2e_compose exec -T backend node dist/cli/index.js invite-user "$$invite_email")"; \
+    [[ "$$invite_url" =~ ^$(E2E_BASE_URL)/register\#token=[A-Za-z0-9_-]+$$ ]] || die "invite-user no devolvió un enlace válido."; \
+    printf 'Enlace generado para %s (no se imprime).\n' "$$invite_email"; \
     if [[ -n "$$(find frontend/e2e -type f \( -name '*.spec.*' -o -name '*.test.*' \) -print -quit 2>/dev/null)" ]]; then \
       printf '\n==> Playwright contra %s\n' $(E2E_BASE_URL); \
       require_node26; \
       install_deps frontend $(call shq,$(FRONTEND_INSTALL_SCRIPTS)); \
-      (cd frontend && npx --no playwright install chromium && E2E_BASE_URL=$(E2E_BASE_URL) npm run test:e2e) || pw_status=$$?; \
+      (cd frontend && npx --no playwright install chromium && \
+        E2E_BASE_URL=$(E2E_BASE_URL) E2E_INVITE_URL="$$invite_url" E2E_INVITE_EMAIL="$$invite_email" \
+        E2E_USER_PASSWORD="$$user_password" npm run test:e2e) || pw_status=$$?; \
     else \
       printf '\nAVISO: no hay tests en frontend/e2e/: Playwright omitido (llegan con FE-F4, H5).\n' >&2; \
     fi; \
