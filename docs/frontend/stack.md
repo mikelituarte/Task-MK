@@ -2,6 +2,8 @@
 
 Paquete `frontend/`: SPA en React 19 y TypeScript, construida con Vite 8, sobre Node.js 26 en desarrollo (`node:26-alpine`, ver [`docs/infrastructure/stack.md`](../infrastructure/stack.md)).
 
+El núcleo compartido (errores, configuración y cliente HTTP con CSRF y refresh) se describe en [`http-client.md`](http-client.md).
+
 ## Dependencias (SEC-009)
 
 Lista aprobada el 2026-11-09 (plan-frontend P6, D-32). Versiones aprobadas el 2026-12-06. Fuera de esta lista no entra ninguna dependencia sin aprobación humana, incluidos los paquetes que añada un componente de shadcn.
@@ -101,7 +103,7 @@ Si una dependencia nueva necesitara su script, se añade a esta sección y al `D
 
 ## Vitest
 
-Entorno `jsdom`, `vitest.setup.ts` carga los *matchers* de `@testing-library/jest-dom`. Tests junto al código (`src/**/*.test.{ts,tsx}`) y, fuera de `src`, `test/**/*.test.ts` (los de ESLint, en entorno `node`).
+Entorno `jsdom`, `vitest.setup.ts` carga los *matchers* de `@testing-library/jest-dom`. MSW 3 intercepta las peticiones de Axios en los tests (`server.listen({ onUnhandledFrame: 'error' })`; en MSW 3 la opción ya no se llama `onUnhandledRequest`). jsdom no tiene `navigator.locks`: se usa un doble. Tests junto al código (`src/**/*.test.{ts,tsx}`) y, fuera de `src`, `test/**/*.test.ts` (los de ESLint, en entorno `node`).
 
 ## ESLint
 
