@@ -10,8 +10,11 @@
 #   §7.2     cada cabecera llega una sola vez, también en /api (helmet + Caddy).
 #   §7.1     /health no devuelve el JSON interno del backend.
 #   §7.3     el puerto 80 no está publicado en E2E.
+#   Cookies  el login devuelve __Secure-access_token, __Secure-refresh_token y
+#            __Host-csrf_token con Secure, HttpOnly, SameSite=Strict y sin Domain
+#            (crea su propio usuario con invite-user y register).
 #   REQ-I02  429 en /api/v1/auth/login con X-Forwarded-For variable, e IP real
-#            en los logs de backend. Se omite con aviso mientras no exista la ruta.
+#            en los logs de backend.
 #
 # TLS: verifica el certificado con la CA raíz interna de Caddy, leída del
 # contenedor proxy; nunca desactiva la verificación.
@@ -240,48 +243,131 @@ else
   ok "http://$HOST no responde"
 fi
 
+# --- Cookies de sesión con prefijos (plan-backend §8.4; SEC-031) ------------------
+# Antes de REQ-I02, que agota el límite de tasa de auth-strict. Crea un usuario
+# propio (invite-user + register) para no consumir la invitación de Playwright.
+section 'Cookies: prefijos __Secure- y __Host- en el login'
+
+# POST con CSRF anónimo: pide el token con un tarro nuevo y lo envía en X-CSRF-Token.
+# Si responde 429 (Playwright acaba de usar auth-strict), espera Retry-After una vez.
+#   auth_post NOMBRE RUTA FICHERO_JSON
+auth_post() {
+  local name="$1" path="$2" body="$3" csrf status attempt wait
+  for attempt in 1 2; do
+    rm -f -- "$TMP/$name.jar"
+    status="$(request "$name-csrf" /api/v1/auth/csrf --cookie-jar "$TMP/$name.jar")"
+    [[ "$status" == 200 ]] || { printf '%s' "csrf-$status"; return; }
+    csrf="$(jq -r '.csrfToken // empty' "$TMP/$name-csrf.body")"
+    status="$(request "$name" "$path" -X POST --cookie "$TMP/$name.jar" \
+      -H 'Content-Type: application/json' -H "X-CSRF-Token: $csrf" --data "@$body")"
+    [[ "$status" == 429 && "$attempt" == 1 ]] || break
+    wait="$(header_values "$TMP/$name.headers" Retry-After | head -n 1)"
+    [[ "$wait" =~ ^[0-9]+$ ]] && ((wait <= 65)) || wait=61
+    printf '  ...   %s: 429, se espera %s s (Retry-After)\n' "$name" "$wait" >&2
+    sleep "$wait"
+  done
+  printf '%s' "$status"
+}
+
+# Comprueba una cookie del login: una sola vez y con los atributos de §8.4.
+# Imprime el nombre y los atributos, nunca el valor.
+#   expect_cookie NOMBRE PATH
+expect_cookie() {
+  local name="$1" path="$2" lines attrs missing=()
+  lines="$(header_values "$TMP/login.headers" Set-Cookie | grep -c "^$name=" || true)"
+  if [[ "$lines" != 1 ]]; then
+    fail "login: $name aparece $lines veces en Set-Cookie (se espera 1)."
+    return
+  fi
+  attrs="$(header_values "$TMP/login.headers" Set-Cookie | grep "^$name=" |
+    cut -d';' -f2- | tr '[:upper:]' '[:lower:]' | tr -d ' ' | tr ';' '\n')"
+  grep -qx 'secure' <<<"$attrs" || missing+=(Secure)
+  grep -qx 'httponly' <<<"$attrs" || missing+=(HttpOnly)
+  grep -qx 'samesite=strict' <<<"$attrs" || missing+=(SameSite=Strict)
+  grep -qx "path=$path" <<<"$attrs" || missing+=("Path=$path")
+  grep -q '^domain=' <<<"$attrs" && missing+=('sin Domain')
+  if ((${#missing[@]} == 0)); then
+    ok "login: $name con Secure, HttpOnly, SameSite=Strict, Path=$path y sin Domain"
+  else
+    fail "login: $name no cumple: ${missing[*]}."
+  fi
+}
+
+cookie_email="verify-edge-$(date -u +%Y%m%d%H%M%S)-$RANDOM@example.com"
+cookie_password="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+if ! invite_link="$(docker exec "$BACKEND" node dist/cli/index.js invite-user "$cookie_email" 2>/dev/null)"; then
+  fail 'invite-user falló en backend: no se puede crear el usuario de la prueba.'
+elif [[ ! "$invite_link" =~ ^$BASE_URL/register\#token=([A-Za-z0-9_-]+)$ ]]; then
+  fail 'invite-user no devolvió un enlace válido.'
+else
+  ok 'invite-user devolvió un enlace (no se imprime)'
+  TOKEN="${BASH_REMATCH[1]}" PASSWORD="$cookie_password" jq -n \
+    '{token: env.TOKEN, name: "verify-edge", password: env.PASSWORD}' >"$TMP/register.json"
+  EMAIL="$cookie_email" PASSWORD="$cookie_password" jq -n \
+    '{email: env.EMAIL, password: env.PASSWORD}' >"$TMP/login.json"
+  status="$(auth_post register /api/v1/auth/register "$TMP/register.json")"
+  if [[ "$status" != 201 ]]; then
+    fail "register: HTTP $status (se espera 201)."
+  else
+    ok 'register: HTTP 201'
+    status="$(auth_post login /api/v1/auth/login "$TMP/login.json")"
+    expect_status login "$status" 200
+    if [[ "$status" == 200 ]]; then
+      expect_cookie __Secure-access_token /api
+      expect_cookie __Secure-refresh_token /api/v1/auth
+      expect_cookie __Host-csrf_token /
+      unprefixed="$(header_values "$TMP/login.headers" Set-Cookie | cut -d= -f1 | grep -v '^__\(Secure\|Host\)-' | paste -sd ' ' - || true)"
+      if [[ -z "$unprefixed" ]]; then
+        ok 'login: ninguna cookie sin prefijo'
+      else
+        fail "login: cookies sin prefijo: $unprefixed."
+      fi
+    fi
+  fi
+fi
+unset cookie_password invite_link
+
 # --- REQ-I02: límite de tasa con X-Forwarded-For falsificado ---------------------
 section 'REQ-I02: 429 en /api/v1/auth/login e IP real en los logs'
-login_status="$(request login-probe /api/v1/auth/login -X POST \
-  -H 'Content-Type: application/json' --data '{}')"
-if [[ "$login_status" == 404 ]]; then
-  warn 'REQ-I02 omitido: /api/v1/auth/login todavía no existe (llega con BE-F3, INF-7 parte B).'
+# Sin CSRF a propósito: el limitador va antes que CSRF, así que los 403 cuentan.
+since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+got_429=0
+status=''
+for i in $(seq 1 15); do
+  status="$(request login-$i /api/v1/auth/login -X POST \
+    -H 'Content-Type: application/json' \
+    -H "X-Forwarded-For: $SPOOFED_PREFIX$i" \
+    --data '{"email":"verify-edge@example.com","password":"verify-edge-no-es-una-clave"}')"
+  if [[ "$status" == 429 ]]; then
+    got_429=1
+    break
+  fi
+  [[ "$status" == 404 ]] && break
+done
+if ((got_429)); then
+  ok "429 tras $i intentos con X-Forwarded-For distinto en cada uno"
+elif [[ "$status" == 404 ]]; then
+  fail '/api/v1/auth/login responde 404: la ruta no llega al backend.'
 else
-  since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  got_429=0
-  for i in $(seq 1 15); do
-    status="$(request login-$i /api/v1/auth/login -X POST \
-      -H 'Content-Type: application/json' \
-      -H "X-Forwarded-For: $SPOOFED_PREFIX$i" \
-      --data '{"email":"verify-edge@example.com","password":"verify-edge-no-es-una-clave"}')"
-    if [[ "$status" == 429 ]]; then
-      got_429=1
-      break
-    fi
-  done
-  if ((got_429)); then
-    ok "429 tras $i intentos con X-Forwarded-For distinto en cada uno"
-  else
-    fail 'no se alcanzó el 429 en 15 intentos: el límite usa una IP que controla el cliente.'
-  fi
+  fail "no se alcanzó el 429 en 15 intentos (último HTTP $status): el límite usa una IP que controla el cliente."
+fi
 
-  # IP real: la del lado host de la red edge, que es como Caddy ve la conexión.
-  real_ip="$(docker inspect "$PROXY" --format '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}')"
-  logs="$(docker logs --since "$since" "$BACKEND" 2>&1 || true)"
-  if grep -qF "$SPOOFED_PREFIX" <<<"$logs"; then
-    fail 'los logs de backend contienen la IP falsificada de X-Forwarded-For.'
-  else
-    ok 'los logs de backend no contienen la IP falsificada'
-  fi
-  found_real=0
-  for ip in $real_ip; do
-    grep -qF "\"$ip\"" <<<"$logs" && found_real=1
-  done
-  if ((found_real)); then
-    ok 'los logs de backend contienen la IP real del cliente'
-  else
-    fail "los logs de backend no contienen la IP real del cliente ($real_ip)."
-  fi
+# IP real: la del lado host de la red edge, que es como Caddy ve la conexión.
+real_ip="$(docker inspect "$PROXY" --format '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}')"
+logs="$(docker logs --since "$since" "$BACKEND" 2>&1 || true)"
+if grep -qF "$SPOOFED_PREFIX" <<<"$logs"; then
+  fail 'los logs de backend contienen la IP falsificada de X-Forwarded-For.'
+else
+  ok 'los logs de backend no contienen la IP falsificada'
+fi
+found_real=0
+for ip in $real_ip; do
+  grep -qF "\"$ip\"" <<<"$logs" && found_real=1
+done
+if ((found_real)); then
+  ok 'los logs de backend contienen la IP real del cliente'
+else
+  fail "los logs de backend no contienen la IP real del cliente ($real_ip)."
 fi
 
 # --- Resumen -------------------------------------------------------------------
