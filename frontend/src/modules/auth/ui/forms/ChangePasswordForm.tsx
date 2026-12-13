@@ -43,7 +43,12 @@ export function ChangePasswordForm() {
   });
 
   return (
-    <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4" aria-label={texts.title}>
+    <form
+      noValidate
+      onSubmit={(event) => void onSubmit(event)}
+      className="flex flex-col gap-4"
+      aria-label={texts.title}
+    >
       <FormField
         label={authTexts.fields.currentPassword}
         type="password"
