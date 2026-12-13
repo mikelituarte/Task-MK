@@ -108,7 +108,7 @@ Se comprueban **antes** de tocar Docker o cualquier fichero. Si una guarda abort
 - El enlace sale por stdout, solo, en una línea; los logs del CLI y los mensajes de make van por stderr.
 - Hace falta el stack levantado (`make up`).
 
-**Estado:** el CLI llega con BE-F4 (hito H6) y `seed` con D-12. Hasta entonces, `make admin-*` y `make seed` fallan con un error de `tsx`, `Cannot find module '/app/src/cli/index.ts'` (`ERR_MODULE_NOT_FOUND`), y un código distinto de 0.
+**Estado:** los `make admin-*` funcionan desde BE-F4 (hito H6). `seed` llega con D-12: hasta entonces, `make seed` falla con el mensaje de uso del CLI y el código 2.
 
 ## Comandos de fases posteriores
 
