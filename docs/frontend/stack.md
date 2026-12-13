@@ -101,6 +101,7 @@ Si una dependencia nueva necesitara su script, se añade a esta sección y al `D
 - Comprobado con Vite 8.4.0 y un servidor de eco: una petición con `X-Forwarded-For: 203.0.113.7` llega como `203.0.113.7,127.0.0.1`, con `Host` y ruta intactos. Vite añade también `X-Forwarded-Host`, `-Port` y `-Proto`.
 - Vite escribe su caché en `node_modules/.vite` y `node_modules/.vite-temp` (configuración compilada).
 - CSP de estilos (D-28): el plugin `build-plugins/cspStyles.ts` y el alias de `react-remove-scroll-bar` evitan que las dependencias creen `<style>` en tiempo de ejecución. Ver [`app-shell.md`](app-shell.md#csp-de-estilos-sin-style-en-tiempo-de-ejecución-d-28-v-01).
+- CSP de scripts (REQ-C06): zod 4 prueba `new Function("")` al crear el primer `z.object`, y la CSP sin `'unsafe-eval'` lo reporta como violación de `script-src` aunque zod capture el error. `src/shared/config/zodConfig.ts` activa `z.config({ jitless: true })` y `main.tsx` lo importa en primer lugar, antes de que se cree ningún esquema. Lo detectó el humo de CSP de FE-F4.
 
 ## Vitest
 
