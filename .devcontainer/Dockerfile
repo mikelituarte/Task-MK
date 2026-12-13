@@ -33,7 +33,14 @@ RUN apt-get update \
       procps \
       iproute2 \
       netcat-openbsd \
+      chromium \
  && rm -rf /var/lib/apt/lists/*
+
+# Chromium de Debian para Playwright (FE-F4, vía (a), aprobada el 2026-12-13): la descarga del
+# navegador de Playwright redirige a storage.googleapis.com, fuera de la lista de salida.
+# `playwright.config.ts` lo lanza con `executablePath` y `make e2e` no descarga nada si la
+# variable existe. Viene firmado por Debian y se actualiza al reconstruir la imagen.
+ENV E2E_CHROMIUM_PATH=/usr/bin/chromium
 
 # `--ignore-scripts` (SEC-009) y después solo el postinstall de Claude Code, que enlaza el
 # binario nativo del paquete opcional de la plataforma: lista explícita, como pide C-03.
