@@ -88,6 +88,21 @@ describe('reglas de dependencia (§3.4)', () => {
     );
     expect(rules).toContain('boundaries/dependencies');
   });
+
+  it('shared no puede importar app (la reacción a «sesión terminada» la registra app)', async () => {
+    const rules = await lint(
+      'src/shared/ui/x.ts',
+      "import { AppProviders } from '@/app/providers/AppProviders';\nexport const x = AppProviders;\n",
+    );
+    expect(rules).toContain('boundaries/dependencies');
+  });
+
+  it('solo app/router importa páginas de un módulo (D-35)', async () => {
+    const page = "export const x = () => import('@/modules/tasks/ui/pages/tasksPages');\n";
+    expect(await lint('src/app/router/x.ts', page)).toEqual([]);
+    expect(await lint('src/app/layouts/x.ts', page)).toContain('boundaries/dependencies');
+    expect(await lint('src/modules/projects/ui/x.ts', page)).toContain('boundaries/dependencies');
+  });
 });
 
 describe('reglas de seguridad (F0, tarea 5)', () => {
