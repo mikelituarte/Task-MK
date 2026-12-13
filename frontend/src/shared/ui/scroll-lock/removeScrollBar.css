@@ -1,0 +1,25 @@
+/*
+ * Reglas de clase de react-remove-scroll-bar, en un fichero estático (CSP style-src 'self').
+ * La original las inserta en un <style> mientras hay un bloqueo; aquí solo aplican con el body
+ * bloqueado, y el ancho sale de la variable que fija RemoveScrollBar.
+ */
+body[data-scroll-locked] .with-scroll-bars-hidden {
+  overflow: hidden !important;
+  padding-right: var(--removed-body-scroll-bar-size, 0px) !important;
+}
+
+body[data-scroll-locked] .right-scroll-bar-position {
+  right: var(--removed-body-scroll-bar-size, 0px) !important;
+}
+
+body[data-scroll-locked] .width-before-scroll-bar {
+  margin-right: var(--removed-body-scroll-bar-size, 0px) !important;
+}
+
+body[data-scroll-locked] .right-scroll-bar-position .right-scroll-bar-position {
+  right: 0 !important;
+}
+
+body[data-scroll-locked] .width-before-scroll-bar .width-before-scroll-bar {
+  margin-right: 0 !important;
+}

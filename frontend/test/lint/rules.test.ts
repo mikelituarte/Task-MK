@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 // Comprueba las reglas de ESLint de F0 (plan-frontend §3.4 y seguridad) sobre código de ejemplo,
 // sin crear ficheros: ESLint analiza el texto como si estuviera en `filePath`.
@@ -18,6 +18,12 @@ const lint = async (filePath: string, code: string): Promise<string[]> => {
   const [result] = await eslint.lintText(code, { filePath: `${cwd}${filePath}` });
   return (result?.messages ?? []).map((message) => message.ruleId ?? 'fatal');
 };
+
+// La primera llamada carga la configuración, los plugins y el parser de TypeScript. En paralelo
+// con el build de test/build puede pasar de los 5 s por test: se hace aquí, con margen.
+beforeAll(async () => {
+  await lint('src/shared/lib/warmup.ts', 'export {};\n');
+}, 60_000);
 
 describe('reglas de dependencia (§3.4)', () => {
   it('application no puede importar Axios', async () => {
@@ -87,6 +93,21 @@ describe('reglas de dependencia (§3.4)', () => {
       "import * as auth from '@/modules/auth';\nexport const x = auth;\n",
     );
     expect(rules).toContain('boundaries/dependencies');
+  });
+
+  it('shared no puede importar app (la reacción a «sesión terminada» la registra app)', async () => {
+    const rules = await lint(
+      'src/shared/ui/x.ts',
+      "import { AppProviders } from '@/app/providers/AppProviders';\nexport const x = AppProviders;\n",
+    );
+    expect(rules).toContain('boundaries/dependencies');
+  });
+
+  it('solo app/router importa páginas de un módulo (D-35)', async () => {
+    const page = "export const x = () => import('@/modules/tasks/ui/pages/tasksPages');\n";
+    expect(await lint('src/app/router/x.ts', page)).toEqual([]);
+    expect(await lint('src/app/layouts/x.ts', page)).toContain('boundaries/dependencies');
+    expect(await lint('src/modules/projects/ui/x.ts', page)).toContain('boundaries/dependencies');
   });
 });
 
