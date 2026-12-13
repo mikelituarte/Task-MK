@@ -32,10 +32,13 @@ describe('index.html', () => {
     }
   });
 
-  it('no tiene URL javascript: en atributos', () => {
+  it('no tiene URL con esquemas peligrosos (javascript:, data:, vbscript:) en atributos', () => {
+    const dangerousSchemes = ['javascript:', 'data:', 'vbscript:'];
     for (const element of elements) {
       for (const attribute of element.attributes) {
-        expect(attribute.value.trim().toLowerCase().startsWith('javascript:')).toBe(false);
+        // El navegador ignora espacios y caracteres de control dentro del esquema.
+        const normalized = attribute.value.replace(/[\u0000- ]/gu, '').toLowerCase();
+        expect(dangerousSchemes.filter((scheme) => normalized.startsWith(scheme))).toEqual([]);
       }
     }
   });
