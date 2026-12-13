@@ -55,6 +55,12 @@ describe('rutas (tabla de F3)', () => {
     expect(await heading(sharedTexts.pages.notFoundTitle)).toBeInTheDocument();
   });
 
+  it('en desarrollo, /dev/ui muestra la página de componentes sin sesión', async () => {
+    const router = renderAt('/dev/ui', 'anonymous');
+    expect(await heading('Componentes de la interfaz')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/dev/ui');
+  });
+
   it('la raíz lleva a /projects', async () => {
     const router = renderAt('/', 'authenticated');
     expect(await heading('Proyectos')).toBeInTheDocument();

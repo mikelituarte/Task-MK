@@ -2,11 +2,12 @@
 //
 // Las páginas se cargan con `React.lazy` desde `modules/<ctx>/ui/pages` (D-35): cada módulo
 // genera un chunk propio y su `index.ts` no exporta páginas.
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
 
 import { AppLayout } from '@/app/layouts/AppLayout';
 import { AuthLayout } from '@/app/layouts/AuthLayout';
+import { LoadingState } from '@/shared/ui/LoadingState';
 
 import { NotFoundPage } from './NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -28,6 +29,25 @@ const ProjectSettingsPage = lazy(() => projectsPages().then((m) => ({ default: m
 const InvitationsPage = lazy(() => projectsPages().then((m) => ({ default: m.InvitationsPage })));
 const TasksPage = lazy(() => tasksPages().then((m) => ({ default: m.TasksPage })));
 const TaskDetailPage = lazy(() => tasksPages().then((m) => ({ default: m.TaskDetailPage })));
+
+// Página de componentes, solo en desarrollo (`/dev/ui`, sin guards). En el build de producción
+// `import.meta.env.DEV` es `false`: la ruta y su chunk desaparecen.
+export const DEV_UI_PATH = 'dev/ui';
+const ComponentShowcasePage = import.meta.env.DEV
+  ? lazy(() => import('@/app/dev/ComponentShowcasePage').then((m) => ({ default: m.ComponentShowcasePage })))
+  : null;
+const devRoutes: RouteObject[] = ComponentShowcasePage
+  ? [
+      {
+        path: DEV_UI_PATH,
+        element: (
+          <Suspense fallback={<LoadingState />}>
+            <ComponentShowcasePage />
+          </Suspense>
+        ),
+      },
+    ]
+  : [];
 
 export const appRoutes: RouteObject[] = [
   {
@@ -79,6 +99,7 @@ export const appRoutes: RouteObject[] = [
           },
         ],
       },
+      ...devRoutes,
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -37,6 +37,12 @@ Fase FE-F3. Une el núcleo de [`http-client.md`](http-client.md) con los módulo
 - **Carga diferida (D-35).** Cada página es un `React.lazy` sobre el barril `modules/<ctx>/ui/pages/<ctx>Pages.ts`, que solo importa el router: cada módulo genera un chunk propio (`authPages-*.js`, `projectsPages-*.js`, `tasksPages-*.js`). `modules/<ctx>/index.ts` no exporta páginas. Sin `export default`: el `lazy` envuelve el export con nombre.
 - **Páginas provisionales.** Un título y un aviso hasta que llegue la fase de cada módulo (FE-F4 a FE-F7).
 
+## Página de componentes (`/dev/ui`, solo en desarrollo)
+
+`src/app/dev/ComponentShowcasePage.tsx` reúne los componentes de shadcn (todas las variantes de botón y badge, formulario, `Select`, `Dialog`, `Sheet`, `AlertDialog`, `DropdownMenu`, tabla, card, skeleton y toasts) y los genéricos, con el selector de tema. Sirve para la comprobación visual en los dos temas con `make up`, en `http://localhost:5173/dev/ui`, sin sesión.
+
+El router solo registra la ruta si `import.meta.env.DEV`. En el build de producción la ruta y su chunk desaparecen: lo comprueba `test/build/cspStyles.test.ts`, y en producción `/dev/ui` muestra la 404. Tailwind sí genera en el CSS las pocas clases que solo usa esta página (unos 0,8 kB).
+
 ## Layouts (`src/app/layouts`)
 
 - `AppLayout`: cabecera con el nombre, navegación (Proyectos, Invitaciones y Cuenta), selector de tema y contenido en `Suspense`. El número de invitaciones pendientes es un hueco que rellena F6.
