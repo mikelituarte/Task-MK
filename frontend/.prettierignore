@@ -4,3 +4,19 @@ node_modules/
 package-lock.json
 playwright-report/
 test-results/
+# Componentes de shadcn copiados del registro (D-05): se conservan como en el origen para poder
+# compararlos con él. Ver docs/frontend/stack.md.
+src/shared/ui/alert-dialog.tsx
+src/shared/ui/badge.tsx
+src/shared/ui/button.tsx
+src/shared/ui/card.tsx
+src/shared/ui/dialog.tsx
+src/shared/ui/dropdown-menu.tsx
+src/shared/ui/input.tsx
+src/shared/ui/label.tsx
+src/shared/ui/select.tsx
+src/shared/ui/sheet.tsx
+src/shared/ui/skeleton.tsx
+src/shared/ui/sonner.tsx
+src/shared/ui/table.tsx
+src/shared/ui/textarea.tsx
