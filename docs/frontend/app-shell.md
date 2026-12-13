@@ -62,26 +62,31 @@ Fase FE-F3. Une el núcleo de [`http-client.md`](http-client.md) con los módulo
 
 `EmptyState`, `ErrorState` (con `requestId`), `LoadingState` (esqueletos con `role="status"`), `Pagination` (la página la guarda quien la usa, en la URL; D-02) y `PageHeader`.
 
-## CSP de estilos: inyecciones de `<style>` (D-28, V-01)
+## CSP de estilos: sin `<style>` en tiempo de ejecución (D-28, V-01)
 
-**Estado: pendiente de decisión humana.** La CSP de Caddy tiene `style-src 'self'`. Las propiedades `style` de React y el CSSOM no están afectados. Sí lo están los elementos `<style>` que se crean en tiempo de ejecución. Análisis del `dist/` de `npm run build` en F3:
+**Decidido el 2026-12-13: opciones B + C.** La CSP de Caddy (`style-src 'self'`) no cambia y no lleva `'unsafe-inline'`. Las propiedades `style` de React y el CSSOM no están afectados por la CSP. Sí lo están los elementos `<style>` creados en tiempo de ejecución.
 
-| Origen | Cuándo | Contenido | Efecto con la CSP actual |
-|---|---|---|---|
-| `sonner` 2.0.8 (`__insertCSS`) | Al cargar el módulo, en el chunk principal: en **todas** las páginas | Fijo para la versión: 14 916 caracteres, `sha256-StEaX+se6YS7pqjzrzMIA0KaX9zF/8zAhvQXZAe5epY=` | Violación de CSP en consola al arrancar, y toasts sin estilos de posición ni animación |
-| `react-style-singleton` 2.2.3, vía `react-remove-scroll-bar` 2.3.8 y `react-remove-scroll` 2.7.2 | Al abrir un componente modal de Radix: `Dialog`, `Sheet`, `AlertDialog`, `Select` y `DropdownMenu` (modal por defecto, incluido el selector de tema) | Variable: incluye el ancho de la barra de desplazamiento y los márgenes del `body`, en px | Violación en consola, y no se bloquea el scroll del fondo ni se compensa el ancho de la barra |
-| `react-dom` 19 (recursos `<style href precedence>`) | Solo si un componente renderiza `<style>` con `href` y `precedence` | — | No se usa: ningún componente lo renderiza |
+### Análisis del `dist/` (antes de los ajustes)
 
-`index.html` no tiene scripts, estilos ni atributos `style`. No hay `setAttribute('style', …)` en el bundle.
-
-Opciones que no relajan la CSP con `'unsafe-inline'`:
-
-| Opción | Para | Coste |
+| Origen | Cuándo | Contenido |
 |---|---|---|
-| A. Hash `'sha256-…'` en `style-src` | `sonner` | Tocar el `Caddyfile` (infraestructura). El hash cambia con cada versión de `sonner`: hace falta un test que lo recalcule desde `node_modules` y lo compare con el de Caddy, para que una actualización de Dependabot no rompa la CSP en silencio. No sirve para Radix (contenido variable). |
-| B. Neutralizar `__insertCSS` en el build e importar `sonner/dist/styles.css` | `sonner` | Un plugin de Vite propio que modifica el código de una dependencia. Si cambia el nombre de la función, el plugin debe fallar en el build, no en silencio. Sin cambios de CSP ni de comportamiento. |
-| C. Sustituir `react-remove-scroll-bar` por un módulo propio (alias de Vite) que aplique lo mismo con CSSOM (`document.body.style`) | Radix | Mantener un sustituto de una dependencia transitiva con la misma API (clases y constantes que importa `react-remove-scroll`). Comportamiento equivalente, pero hay que revisarlo en cada actualización de Radix. |
-| D. Radix sin bloqueo de scroll: `modal={false}` en `DropdownMenu` | Solo `DropdownMenu` | Cambia el comportamiento: el fondo se puede desplazar y se puede interactuar fuera con el menú abierto. `Dialog`, `Sheet` y `AlertDialog` no deben dejar de ser modales (foco atrapado, accesibilidad), y `Select` no tiene esa opción. |
-| E. Nonce por respuesta (`react-style-singleton` lee `__webpack_nonce__`) | Radix | Caddy o nginx tendrían que generar un nonce por petición, ponerlo en la CSP y en el HTML. El HTML es estático y sin scripts inline, así que exigiría además leer el nonce de una `<meta>` en `main.tsx`. Es el cambio más grande y toca infraestructura. |
+| `sonner` 2.0.8 (`__insertCSS`) | Al cargar el módulo, en el chunk principal: en todas las páginas | Fijo para la versión (`sha256-StEaX+se6YS7pqjzrzMIA0KaX9zF/8zAhvQXZAe5epY=`) |
+| `react-style-singleton` 2.2.3, vía `react-remove-scroll-bar` 2.3.8 y `react-remove-scroll` 2.7.2 | Al abrir un componente modal de Radix: `Dialog`, `Sheet`, `AlertDialog`, `Select` y `DropdownMenu` (incluido el selector de tema) | Variable: ancho de la barra de desplazamiento y márgenes del `body`, en px. No se puede fijar con un hash |
+| `react-dom` 19 (recursos `<style href precedence>`) | Solo si un componente renderiza `<style>` con `href` y `precedence` | Ninguno lo hace |
 
-La única alternativa restante es `'unsafe-inline'` en `style-src` (nunca en `script-src`), que según D-28 solo se aplica con aprobación humana.
+Con la CSP actual, los dos primeros producían violaciones en consola (REQ-C06) y dejaban sin estilos los toasts y sin bloqueo de scroll los modales.
+
+### Ajustes aplicados
+
+- **B, `sonner`:** el plugin `build-plugins/cspStyles.ts` quita la llamada a `__insertCSS` de `sonner/dist/index.mjs` e importa `sonner/dist/styles.css`, el CSS que publica la propia librería (equivalente al inyectado). El CSS acaba en el fichero CSS del bundle. Si la llamada no aparece exactamente una vez, o si `sonner` no pasa por el plugin, el build falla. `sonner` se excluye del pre-bundle de desarrollo (`optimizeDeps.exclude`) para que el plugin también actúe con `vite dev`.
+- **C, Radix:** `vite.config.ts` sustituye `react-remove-scroll-bar` por `src/shared/ui/scroll-lock/RemoveScrollBar.tsx`. Tiene la misma API y las mismas declaraciones, pero las aplica como estilos en línea del `<body>` con CSSOM y las restaura al quitar el último bloqueo. Las reglas de clase del original están en `removeScrollBar.css`, que usa la variable `--removed-body-scroll-bar-size`. Del paquete original solo se usan sus constantes.
+- **Lo que queda en el bundle:** `react-style-singleton` sigue presente porque `react-remove-scroll` lo usa con la opción `inert`, que Radix no pasa, así que nunca se ejecuta. El `<style>` de `react-dom` tampoco se usa.
+
+Tests:
+
+- `src/shared/ui/scroll-lock/RemoveScrollBar.test.tsx`: abrir `Dialog` o `Sheet` bloquea el scroll sin crear `<style>`, y `sonner` no inserta su CSS. Vitest procesa `sonner`, Radix y `react-remove-scroll` con su entrada ESM para aplicar el plugin y el alias.
+- `test/build/cspStyles.test.ts`: el plugin funciona con la versión instalada y en el build de producción el CSS de `sonner` y del bloqueo de scroll va en el CSS del bundle, no en el JS, y se usa el sustituto.
+
+Al actualizar `sonner`, `radix-ui` o `react-remove-scroll`, estos tests avisan si el ajuste deja de aplicarse. Si cambia la API de `react-remove-scroll-bar`, hay que revisar el sustituto.
+
+Alternativas descartadas: hash en el `Caddyfile` (solo sirve para `sonner` y obliga a tocar infraestructura en cada versión), `modal={false}` (cambia el comportamiento y no cubre todos los componentes), nonce por petición (el cambio más grande) y `'unsafe-inline'` en `style-src`.

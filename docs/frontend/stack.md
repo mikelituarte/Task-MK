@@ -100,10 +100,11 @@ Si una dependencia nueva necesitara su script, se añade a esta sección y al `D
 - `xfwd: true` añade `X-Forwarded-For`, para que `TRUST_PROXY=1` del backend tenga sentido. Sin `changeOrigin`: el backend recibe el `Host` del cliente (D-29).
 - Comprobado con Vite 8.4.0 y un servidor de eco: una petición con `X-Forwarded-For: 203.0.113.7` llega como `203.0.113.7,127.0.0.1`, con `Host` y ruta intactos. Vite añade también `X-Forwarded-Host`, `-Port` y `-Proto`.
 - Vite escribe su caché en `node_modules/.vite` y `node_modules/.vite-temp` (configuración compilada).
+- CSP de estilos (D-28): el plugin `build-plugins/cspStyles.ts` y el alias de `react-remove-scroll-bar` evitan que las dependencias creen `<style>` en tiempo de ejecución. Ver [`app-shell.md`](app-shell.md#csp-de-estilos-sin-style-en-tiempo-de-ejecución-d-28-v-01).
 
 ## Vitest
 
-Entorno `jsdom`, `vitest.setup.ts` carga los *matchers* de `@testing-library/jest-dom`. MSW 3 intercepta las peticiones de Axios en los tests (`server.listen({ onUnhandledFrame: 'error' })`; en MSW 3 la opción ya no se llama `onUnhandledRequest`). jsdom no tiene `navigator.locks`: se usa un doble. Tests junto al código (`src/**/*.test.{ts,tsx}`) y, fuera de `src`, `test/**/*.test.ts` (los de ESLint, en entorno `node`).
+Entorno `jsdom`, `vitest.setup.ts` carga los *matchers* de `@testing-library/jest-dom`. MSW 3 intercepta las peticiones de Axios en los tests (`server.listen({ onUnhandledFrame: 'error' })`; en MSW 3 la opción ya no se llama `onUnhandledRequest`). jsdom no tiene `navigator.locks`: se usa un doble. Tests junto al código (`src/**/*.test.{ts,tsx}`) y, fuera de `src`, `test/**/*.test.ts` (ESLint, `index.html` y build, en entorno `node`). `sonner`, Radix y `react-remove-scroll` se procesan con Vite y su entrada ESM (`server.deps.inline`, `resolve.mainFields`) para que los tests usen los mismos ajustes de CSP que el build.
 
 ## ESLint
 
