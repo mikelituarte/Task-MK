@@ -5,7 +5,7 @@ import type { Collection, Db, ObjectId } from 'mongodb';
 import { LOGIN_ATTEMPTS_TTL_SECONDS, loginDelaySeconds } from '#src/modules/auth/domain/loginDelay.js';
 import type { LoginThrottle } from '#src/modules/auth/domain/ports.js';
 
-import { isDuplicateKeyError } from '#src/modules/auth/infrastructure/persistence/objectId.js';
+import { isDuplicateKeyError } from '#src/shared/infrastructure/database/objectId.js';
 
 /**
  * Retardo por cuenta en `login_attempts` (plan-backend F3, tarea 10; §4.5). La clave es

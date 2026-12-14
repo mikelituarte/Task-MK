@@ -235,3 +235,27 @@ export const createAuthAdministration = (deps: AuthAdministrationDependencies): 
     enableUser: new EnableUser(shared),
   };
 };
+
+/** Usuario resuelto por lote para otros módulos: solo `id`, `name` y `email`. */
+export interface UserSummary {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface UserLookup {
+  findByIds(ids: readonly string[]): Promise<UserSummary[]>;
+}
+
+/**
+ * Búsqueda por lote sobre el repositorio de `auth`. `app.ts`/`main.ts` la cablean como el puerto
+ * `UserDirectory` de `projects` (§3.3, regla 5; §3.5), sin que un módulo importe el interior del
+ * otro. Nunca expone `passwordHash` ni campos de estado.
+ */
+export const createUserLookup = (db: Db): UserLookup => {
+  const users = new MongoUserRepository(db);
+  return {
+    findByIds: async (ids) =>
+      (await users.findManyByIds(ids)).map((user) => ({ id: user.id, name: user.name, email: user.email })),
+  };
+};

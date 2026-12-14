@@ -19,6 +19,7 @@ import {
   tokenFromLink,
 } from '../support/auth.js';
 import { migratedDatabase, startMongo, type TestMongo } from '../support/mongo.js';
+import { addMember, insertProject, newProjectKey } from '../support/projects.js';
 
 /**
  * Matriz de autorización (plan-backend §7, REQ-Z01) y arnés de REQ-Z02: el test se genera
@@ -38,6 +39,8 @@ interface Actor {
 
 interface Scenario {
   body?: (actor: Actor) => object | Promise<object>;
+  /** El proyecto de la ruta se crea archivado (desarchivar). */
+  archived?: boolean;
 }
 
 /** Escenarios por ruta (`MÉTODO ruta`). Añadir una ruta exige añadir aquí su escenario. */
@@ -68,6 +71,12 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
     body: async () => ({ token: await resetToken(), password: 'contrasena-recuperada-matriz' }),
   },
   'POST /api/v1/auth/sessions/revoke-all': {},
+  'GET /api/v1/projects': {},
+  'POST /api/v1/projects': { body: () => ({ key: newProjectKey(), name: 'Proyecto de la matriz' }) },
+  'GET /api/v1/projects/:projectId': {},
+  'PATCH /api/v1/projects/:projectId': { body: () => ({ name: 'Nombre desde la matriz' }) },
+  'POST /api/v1/projects/:projectId/archive': {},
+  'POST /api/v1/projects/:projectId/unarchive': { archived: true },
 };
 
 let DB: Db;
@@ -76,8 +85,8 @@ const inviteToken = async (): Promise<string> =>
 const resetToken = async (): Promise<string> =>
   tokenFromLink(await testAdministration(DB).issuePasswordResetLink.execute({ email: (await insertUser(DB)).email }));
 
-/** Columnas que existen en F3. `outsider`, `member`, `owner` y `author` llegan con projects y tasks. */
-const SUPPORTED_COLUMNS: readonly Column[] = ['anonymous', 'user'];
+/** Columnas que existen en F5. `author` llega con tasks (F7). */
+const SUPPORTED_COLUMNS: readonly Column[] = ['anonymous', 'user', 'outsider', 'member', 'owner'];
 
 let MATRIX_USER: TestUser;
 
@@ -106,7 +115,7 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
     DB = db;
     ctx = await createAuthTestApp(db);
     MATRIX_USER = await insertUser(db);
-    routes = listRoutes(routeModules({ health: healthy, modules: [ctx.auth.routes] }));
+    routes = listRoutes(routeModules({ health: healthy, modules: ctx.api.modules }));
   });
 
   afterAll(async () => {
@@ -122,6 +131,22 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
     return { agent, csrf: await login(agent, user), user };
   };
 
+  /**
+   * Ruta con sus parámetros. `:projectId` es un proyecto nuevo por escenario: del propio actor
+   * en `owner`, con el actor como miembro en `member`, y ajeno en `outsider` y `anonymous`.
+   */
+  const pathFor = async (route: RouteDefinition, scenario: Scenario, column: Column, actor: Actor): Promise<string> => {
+    if (!route.path.includes(':projectId')) {
+      return route.path;
+    }
+    const ownerId = column === 'owner' && actor.user !== null ? actor.user.id : (await insertUser(db)).id;
+    const projectId = await insertProject(db, { ownerId, archived: scenario.archived ?? false });
+    if (column === 'member' && actor.user !== null) {
+      await addMember(db, projectId, actor.user.id);
+    }
+    return route.path.replace(':projectId', projectId);
+  };
+
   it('REQ-Z02: toda ruta del manifiesto tiene escenario, y Express registra exactamente esas rutas', () => {
     const missing = routes.map(keyOf).filter((key) => !(key in SCENARIOS));
     expect(missing).toEqual([]);
@@ -130,7 +155,7 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
     expect(countRegisteredRoutes(ctx.app)).toBe(routes.length);
   });
 
-  it('solo hay columnas soportadas en F3', () => {
+  it('solo hay columnas soportadas en F5', () => {
     for (const route of routes) {
       for (const column of Object.keys(route.matrix)) {
         expect(SUPPORTED_COLUMNS, `${keyOf(route)}: columna ${column}`).toContain(column);
@@ -170,7 +195,7 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
           continue;
         }
         const actor = await actorFor(column);
-        let pending = actor.agent[route.method](route.path);
+        let pending = actor.agent[route.method](await pathFor(route, scenario, column, actor));
         if (route.method !== 'get') {
           pending = pending.set('X-CSRF-Token', actor.csrf);
         }
@@ -182,5 +207,5 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
     }
     expect(results.filter((line) => line.includes('esperado'))).toEqual([]);
     expect(results.length).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });

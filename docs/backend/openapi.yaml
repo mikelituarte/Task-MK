@@ -422,6 +422,194 @@ paths:
         '403': { $ref: '#/components/responses/CsrfInvalid' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: Listar mis proyectos
+      description: |
+        Solo los proyectos donde el actor es miembro, **incluidos los archivados** y con
+        `members` (`plan-frontend` D-33). Orden total y estable: `createdAt` descendente y, en
+        empate, `id` descendente, de modo que la paginación no repite ni pierde proyectos.
+        Límite general con sesión (300/min por usuario).
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Página de proyectos.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createProject
+      summary: Crear un proyecto
+      description: |
+        El creador queda como único `owner`. `key` es única global e inmutable; las minúsculas
+        no se convierten (400). Una `key` duplicada da 409 por el índice único.
+
+        Cuota: 50 pertenencias por usuario (las de proyectos propios y ajenos), comprobada solo
+        al crear. Se cuenta antes y después de insertar; si tras insertar se supera, el
+        proyecto se borra y responde 422. Nunca quedan más de 50; con altas simultáneas puede
+        rechazarse alguna de más.
+
+        CSRF de sesión; límite general con sesión (60 mutaciones/min por usuario).
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProjectRequest' }
+      responses:
+        '201':
+          description: Proyecto creado.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '409':
+          description: '`PROJECT_KEY_TAKEN`: ya existe un proyecto con esa `key`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: '`QUOTA_EXCEEDED`: el usuario ya pertenece a 50 proyectos.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getProject
+      summary: Ver un proyecto
+      description: |
+        Cualquier miembro, también si está archivado. Un no miembro recibe el mismo 404 que un
+        ID inexistente (mismo código, mensaje y `details`; solo cambia `requestId`).
+      tags: [projects]
+      security:
+        - accessCookie: []
+      responses:
+        '200':
+          description: El proyecto.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateProject
+      summary: Editar nombre y descripción
+      description: |
+        Solo `owner`. Solo `name` y `description`, al menos uno; cualquier otra clave (`key`,
+        `members`, `archived`, `createdBy`, `ownerId`…) o un body `{}` dan 400 (REQ-Z03).
+        Orden: pertenencia (404) → rol (403) → archivado (422 `PROJECT_ARCHIVED`).
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateProjectRequest' }
+      responses:
+        '200':
+          description: Proyecto actualizado.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalidOrForbidden' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ProjectArchived' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: archiveProject
+      summary: Archivar un proyecto
+      description: |
+        Solo `owner`. Sin cuerpo. Idempotente (D-10): si ya estaba archivado responde 200 con el
+        proyecto, sin cambiar `updatedAt` ni emitir `project.archived`.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Proyecto archivado.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalidOrForbidden' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}/unarchive:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: unarchiveProject
+      summary: Desarchivar un proyecto
+      description: |
+        Solo `owner`. Sin cuerpo. Idempotente: si no estaba archivado responde 200 con el
+        proyecto, sin cambiar `updatedAt` ni emitir `project.unarchived`.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Proyecto desarchivado.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalidOrForbidden' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   securitySchemes:
     accessCookie:
@@ -449,6 +637,23 @@ components:
         vinculado a ella. También da 403 `CSRF_INVALID` un `Origin` distinto de `APP_URL` o un
         `Sec-Fetch-Site` distinto de `same-origin` o `none`. En logout sin sesión no se exige.
       schema: { type: string }
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      description: 24 hexadecimales en minúsculas. Otro formato da 400 antes de consultar.
+      schema: { type: string, pattern: '^[0-9a-f]{24}$' }
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Entero de 1 a 1000. Un valor repetido o con operadores (`page[$gt]`) da 400.
+      schema: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
   headers:
     X-Request-Id:
       description: Identificador de la petición, generado por el backend. Coincide con `error.requestId`.
@@ -600,6 +805,97 @@ components:
       description: |
         Sin reglas de composición. Además, no puede estar en la lista local de contraseñas
         comunes ni coincidir con el email o el nombre, sin distinguir mayúsculas (400).
+    ProjectRole:
+      type: string
+      enum: [owner, member]
+    ProjectMember:
+      type: object
+      additionalProperties: false
+      required: [userId, name, role]
+      properties:
+        userId: { type: string, pattern: '^[0-9a-f]{24}$' }
+        name:
+          type: string
+          description: Nombre actual del usuario. «Usuario eliminado» si la cuenta no existe.
+        role: { $ref: '#/components/schemas/ProjectRole' }
+        email:
+          type: string
+          description: |
+            **Solo si el actor es `owner` del proyecto** (SEC-017). Con un `member`, la clave no
+            existe (no llega como `null`).
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, key, name, description, createdBy, members, archived, createdAt, updatedAt]
+      properties:
+        id: { type: string, pattern: '^[0-9a-f]{24}$' }
+        key: { type: string, pattern: '^[A-Z]{2,6}$' }
+        name: { type: string, minLength: 3, maxLength: 100 }
+        description:
+          type: string
+          maxLength: 2000
+          description: Siempre string; vacío si no se indicó (D-17).
+        createdBy:
+          type: string
+          pattern: '^[0-9a-f]{24}$'
+          description: Inmutable y sin permisos; los permisos salen solo de `members[].role`.
+        members:
+          type: array
+          description: En el orden en que se unieron.
+          items: { $ref: '#/components/schemas/ProjectMember' }
+        archived: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, total]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    ProjectPage:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Project' }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [key, name]
+      properties:
+        key:
+          type: string
+          pattern: '^[A-Z]{2,6}$'
+          description: Sin recortar ni convertir a mayúsculas.
+        name:
+          type: string
+          minLength: 3
+          maxLength: 100
+          description: Se recortan los espacios de los extremos antes de validar.
+        description:
+          type: string
+          maxLength: 2000
+          description: Opcional. Se recorta antes de validar.
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Al menos uno de los dos campos; `{}` da 400.
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 100
+          description: Se recortan los espacios de los extremos antes de validar.
+        description:
+          type: string
+          maxLength: 2000
+          description: Se recorta antes de validar; `""` la vacía.
   responses:
     BadRequest:
       description: '`VALIDATION_ERROR`: parámetros, query o body no válidos, o JSON mal formado.'
@@ -644,8 +940,29 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    CsrfInvalidOrForbidden:
+      description: |
+        `CSRF_INVALID` (token ausente o no válido) o `FORBIDDEN` (miembro sin el rol `owner`;
+        se registra `abuse.forbidden`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ProjectNotFound:
+      description: |
+        `PROJECT_NOT_FOUND`: el proyecto no existe **o** el usuario no es miembro. Mismo cuerpo
+        en los dos casos (solo cambia `requestId`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ProjectArchived:
+      description: '`PROJECT_ARCHIVED`: escritura en un proyecto archivado.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
 tags:
   - name: health
     description: Health checks
   - name: auth
     description: Sesión, login, CSRF, alta, recuperación y cambio de contraseña
+  - name: projects
+    description: Proyectos, archivado y miembros (invitaciones y roles llegan en BE-F6)

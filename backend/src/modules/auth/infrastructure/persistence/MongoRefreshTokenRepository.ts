@@ -4,7 +4,7 @@ import type { RefreshTokenRepository } from '#src/modules/auth/domain/ports.js';
 import type { NewRefreshToken, RefreshToken } from '#src/modules/auth/domain/RefreshToken.js';
 import type { Id } from '#src/shared/domain/types.js';
 
-import { toObjectId } from '#src/modules/auth/infrastructure/persistence/objectId.js';
+import { toObjectId } from '#src/shared/infrastructure/database/objectId.js';
 
 /** Documento de `refresh_tokens` (plan-backend §4.2). Solo se guarda el SHA-256 del token. */
 export interface RefreshTokenDocument {

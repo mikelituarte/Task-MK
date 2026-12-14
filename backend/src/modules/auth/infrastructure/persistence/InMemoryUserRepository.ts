@@ -22,6 +22,15 @@ export class InMemoryUserRepository implements UserRepository {
     return Promise.resolve(user === undefined ? null : { ...user });
   }
 
+  findManyByIds(ids: readonly Id[]): Promise<User[]> {
+    return Promise.resolve(
+      ids.flatMap((id) => {
+        const user = this.users.get(id);
+        return user === undefined ? [] : [{ ...user }];
+      }),
+    );
+  }
+
   updatePasswordHash(id: Id, passwordHash: string, now: Date): Promise<void> {
     const user = this.users.get(id);
     if (user !== undefined) {
