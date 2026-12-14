@@ -1,6 +1,6 @@
 # Núcleo transversal del backend
 
-Piezas comunes a todos los módulos: configuración, logs, eventos de seguridad, base de datos, tubería HTTP, errores, health checks y ciclo de vida del proceso. Código en `backend/src/shared/`, `backend/src/app.ts` y `backend/src/main.ts`. Contrato HTTP en [`openapi.yaml`](openapi.yaml).
+Piezas comunes a todos los módulos: configuración, logs, eventos de seguridad, base de datos, tubería HTTP, errores, health checks y ciclo de vida del proceso. Código en `backend/src/shared/`, `backend/src/app.ts`, `backend/src/composition.ts` (composición de los módulos, compartida con los tests) y `backend/src/main.ts`. Contrato HTTP en [`openapi.yaml`](openapi.yaml).
 
 ## Configuración
 
@@ -105,7 +105,7 @@ Cada módulo declara sus rutas en un `RouteModule` (`shared/infrastructure/http/
 - autenticación;
 - CSRF;
 - límite de tasa;
-- fila de la matriz de autorización (columnas `anonymous` y `user` en F3; `outsider`, `member`, `owner` y `author` llegarán con proyectos y tareas);
+- fila de la matriz de autorización: `anonymous` y `user` desde F3, y `outsider`, `member` y `owner` desde F5 (`author` llegará con tareas);
 - si lleva body JSON;
 - esquemas Zod de params, query y body.
 
@@ -129,6 +129,8 @@ Solo los health checks pueden declarar `rateLimit: 'none'`.
 
 - **`field`:** los campos del body van sin prefijo (`title`); los de query y params, con `query.` o `params.`. Un error del objeto entero usa `body`, `query` o `params`.
 - **`message`:** mensaje propio en español. Nunca se usan los mensajes de Zod, que pueden repetir valores o claves enviadas. Una clave desconocida da `Contiene campos no permitidos` sobre el objeto, sin nombrar la clave.
+
+Esquemas comunes en `shared/infrastructure/http/schemas.ts`: query vacía, ID de ruta (`^[0-9a-f]{24}$`) y paginación (`page` de 1 a 1000, por defecto 1; `pageSize` de 1 a 100, por defecto 20). Un parámetro repetido llega como array y da 400. `objectId.ts` (`shared/infrastructure/database/`) convierte un ID a `ObjectId` sin lanzar con entrada externa y detecta el error de clave duplicada.
 
 ### Errores
 
@@ -182,6 +184,6 @@ Comprobado el 2026-12-06 con la imagen `prod`, `mongo:8.0.38` y las restriccione
 | `test/api/health.test.ts` | 200 y 503 contra un `mongod` real |
 | `test/api/main.test.ts` | Arranque y `SIGTERM` con código 0; errores de configuración y de conexión sin secretos |
 
-Los tests de `auth`, incluida la matriz de autorización, están en [`authentication.md`](authentication.md#tests).
+Los tests de `auth`, incluida la matriz de autorización, están en [`authentication.md`](authentication.md#tests). Los de `projects`, en [`projects.md`](projects.md#tests).
 
 `test/support/app.ts` crea la app con límites altos, logger en memoria, reloj fijo y secretos de test.
