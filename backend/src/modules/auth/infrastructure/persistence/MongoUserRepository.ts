@@ -5,7 +5,7 @@ import { EmailAlreadyRegisteredError } from '#src/modules/auth/domain/errors.js'
 import type { NewUser, User } from '#src/modules/auth/domain/User.js';
 import type { Id } from '#src/shared/domain/types.js';
 
-import { isDuplicateKeyError, toObjectId } from '#src/modules/auth/infrastructure/persistence/objectId.js';
+import { isDuplicateKeyError, toObjectId } from '#src/shared/infrastructure/database/objectId.js';
 
 /** Documento de `users` (plan-backend §4.2). */
 export interface UserDocument {
@@ -50,6 +50,18 @@ export class MongoUserRepository implements UserRepository {
     }
     const doc = await this.users.findOne({ _id });
     return doc === null ? null : toUser(doc);
+  }
+
+  async findManyByIds(ids: readonly Id[]): Promise<User[]> {
+    const objectIds = ids.flatMap((id) => {
+      const _id = toObjectId(id);
+      return _id === null ? [] : [_id];
+    });
+    if (objectIds.length === 0) {
+      return [];
+    }
+    const docs = await this.users.find({ _id: { $in: objectIds } }).toArray();
+    return docs.map(toUser);
   }
 
   async updatePasswordHash(id: Id, passwordHash: string, now: Date): Promise<void> {
