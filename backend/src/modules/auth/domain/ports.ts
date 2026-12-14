@@ -9,6 +9,8 @@ import type { NewUser, User } from '#src/modules/auth/domain/User.js';
 export interface UserRepository {
   /** Por email normalizado. */
   findByEmail(email: string): Promise<User | null>;
+  /** Lote de usuarios por ID, con una sola consulta (puerto `UserDirectory` de `projects`, §3.5). */
+  findManyByIds(ids: readonly Id[]): Promise<User[]>;
   /** El propio usuario de la sesión: en `auth` el actor es siempre el dueño de la cuenta. */
   findById(id: Id): Promise<User | null>;
   updatePasswordHash(id: Id, passwordHash: string, now: Date): Promise<void>;

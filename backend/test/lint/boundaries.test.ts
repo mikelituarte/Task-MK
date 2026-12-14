@@ -18,7 +18,8 @@ const lint = async (filePath: string, code: string): Promise<string[]> => {
   return (result?.messages ?? []).map((message) => message.ruleId ?? 'fatal');
 };
 
-describe('reglas de dependencia (plan-backend §3.3)', () => {
+// La primera llamada carga la configuración completa de ESLint: bajo la carga de `make check` supera 5 s.
+describe('reglas de dependencia (plan-backend §3.3)', { timeout: 30_000 }, () => {
   it('domain no puede importar mongodb', async () => {
     const rules = await lint(
       'src/modules/tasks/domain/Task.ts',

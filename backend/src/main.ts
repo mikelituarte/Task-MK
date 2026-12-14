@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 
 import { createApp } from '#src/app.js';
-import { createAuthModule } from '#src/modules/auth/index.js';
+import { composeApi } from '#src/composition.js';
 import { SystemClock } from '#src/shared/infrastructure/clock/SystemClock.js';
 import { ConfigError, loadConfig, type AppConfig } from '#src/shared/infrastructure/config/config.js';
 import { connectDatabase, type Database } from '#src/shared/infrastructure/database/database.js';
@@ -44,7 +44,7 @@ const start = async (): Promise<void> => {
   const clock = new SystemClock();
   const rateLimits = DEFAULT_RATE_LIMITS;
   // Crea también el hash ficticio de Argon2 antes de aceptar peticiones (F3, tarea 2).
-  const auth = await createAuthModule({
+  const api = await composeApi({
     db: database.db,
     config,
     clock,
@@ -61,10 +61,7 @@ const start = async (): Promise<void> => {
     clock,
     health: database,
     rateLimits,
-    modules: [auth.routes],
-    guards: auth.guards,
-    sessionReader: auth.sessionReader,
-    generalRateLimitExempt: auth.generalRateLimitExempt,
+    ...api,
   });
 
   const server = createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, app);

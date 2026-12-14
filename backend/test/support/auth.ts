@@ -5,7 +5,8 @@ import request from 'supertest';
 
 import { createApp } from '#src/app.js';
 import type { PasswordHasher } from '#src/modules/auth/domain/ports.js';
-import { createAuthAdministration, createAuthModule, type AuthModule } from '#src/modules/auth/index.js';
+import { composeApi, type ApiComposition } from '#src/composition.js';
+import { createAuthAdministration } from '#src/modules/auth/index.js';
 import { Argon2PasswordHasher } from '#src/modules/auth/infrastructure/security/Argon2PasswordHasher.js';
 import type { Clock } from '#src/shared/application/Clock.js';
 import { loadConfig, type AppConfig } from '#src/shared/infrastructure/config/config.js';
@@ -45,11 +46,14 @@ export interface AuthTestOptions {
   passwordHasher?: PasswordHasher;
   /** Módulos extra (por ejemplo, rutas de prueba protegidas). */
   modules?: readonly RouteModule[];
+  /** Cuota de proyectos por usuario (REQ-Z09 con un valor bajo). */
+  projectQuota?: number;
 }
 
 export interface AuthTestApp {
   app: Express;
-  auth: AuthModule;
+  /** Módulos compuestos como en `main.ts` (auth y projects). */
+  api: ApiComposition;
   clock: MutableClock;
   events: RecordingSecurityEvents;
   logs: LogCapture;
@@ -64,7 +68,7 @@ export const createAuthTestApp = async (db: Db, options: AuthTestOptions = {}): 
   const logger = createLogger({ level: 'info', nodeEnv: 'test' }, logs);
   const events = new RecordingSecurityEvents();
   const rateLimits = options.rateLimits ?? RELAXED_RATE_LIMITS;
-  const auth = await createAuthModule({
+  const api = await composeApi({
     db,
     config,
     clock,
@@ -73,6 +77,7 @@ export const createAuthTestApp = async (db: Db, options: AuthTestOptions = {}): 
     securityEvents: events,
     rateLimits,
     passwordHasher: options.passwordHasher ?? (await testHasher()),
+    ...(options.projectQuota === undefined ? {} : { projectQuota: options.projectQuota }),
   });
   const app = createApp({
     config,
@@ -81,12 +86,10 @@ export const createAuthTestApp = async (db: Db, options: AuthTestOptions = {}): 
     clock,
     health: healthy,
     rateLimits,
-    modules: [auth.routes, ...(options.modules ?? [])],
-    guards: auth.guards,
-    sessionReader: auth.sessionReader,
-    generalRateLimitExempt: auth.generalRateLimitExempt,
+    ...api,
+    modules: [...api.modules, ...(options.modules ?? [])],
   });
-  return { app, auth, clock, events, logs, config };
+  return { app, api, clock, events, logs, config };
 };
 
 export interface TestUser {
