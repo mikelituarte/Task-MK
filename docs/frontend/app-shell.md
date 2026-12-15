@@ -12,7 +12,7 @@ Fase FE-F3. Une el núcleo de [`http-client.md`](http-client.md) con los módulo
 
 | Pieza | Función |
 |---|---|
-| `AppProviders` | `AppErrorBoundary` → `QueryClientProvider` → `AuthProvider` (dependencias del módulo `auth`) → `SessionStatusProvider` → `RouterProvider`, y el `Toaster`. Registra la reacción a «sesión terminada». |
+| `AppProviders` | `AppErrorBoundary` → `QueryClientProvider` → `AuthProvider` (dependencias del módulo `auth`) → `ProjectsProvider` (dependencias del módulo `projects`) → `SessionStatusProvider` → `RouterProvider`, y el `Toaster`. Registra la reacción a «sesión terminada». |
 | `registerSessionEndedReaction` | Se conecta al punto de registro de F2 (`httpClient.onSessionEnded`). Cuando el cliente termina la sesión (ya ha puesto `hasSession` a falso y pedido un token CSRF nuevo), vacía la caché de React Query, resetea los stores ligados a la sesión y navega a `/login` con `replace`. El tema no se resetea: es una preferencia del dispositivo. En las rutas públicas (`/login`, `/register`, `/reset-password`, en `app/paths.ts`) no navega: un `hasSession` antiguo que termina en 401 al abrir un enlace con token haría perder el token. La usan logout, cerrar todas las sesiones y la baja (FE-F4). |
 | `SessionStatusProvider` / `useSessionStatus` | Estado `loading`, `authenticated` o `anonymous` para los guards. Sale de `useSession` del módulo `auth` ([`auth.md`](auth.md#estado-de-sesión)), a través de su `index.ts`: los guards no conocen el módulo. Con la prop `status`, los tests de rutas lo fijan. |
 | `AppErrorBoundary` | Errores fuera del router: muestra un error genérico y un botón para recargar. |

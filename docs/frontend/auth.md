@@ -9,7 +9,7 @@ Fase FE-F4. Ciclo de vida de la sesión y de la cuenta: login, alta por invitaci
 | `domain` | Tipo `User` (`id`, `email`, `name`), puertos `AuthRepository` y `SessionState`, y los códigos de error que el módulo trata (`AUTH_ERROR_CODES`). Sin paquetes. |
 | `infrastructure` | `createAxiosAuthRepository` (única capa con Axios y DTO), DTO con Zod, mapper y `createHttpSessionState` sobre el indicador `hasSession` de F2. Mocks de MSW en `__mocks__/`. |
 | `application` | `AuthProvider` (Context con el repositorio y el estado de sesión), `authKeys`, `useSession`, `useHasSession` y las mutaciones. Sin Axios ni `shared/infrastructure/http`. |
-| `ui` | Páginas, formularios con sus esquemas (`forms/*.schema.ts`), `useFragmentToken`, errores de formulario y textos (`texts.ts`). Nunca llama a la API. |
+| `ui` | Páginas, formularios con sus esquemas (`forms/*.schema.ts`), `useFragmentToken` y textos (`texts.ts`). Nunca llama a la API. Los campos (`FormField`) y la asignación de errores (`applyFieldErrors`, `errorMessage`) están en `shared/ui/form`, porque los comparte con `projects`. |
 | `index.ts` | API pública: `AuthProvider`, `createAuthDependencies(httpClient)`, `useSession`, `useHasSession`, `useLogout` y los tipos `User`, `SessionStatus`, `SessionView` y `AuthDependencies`. No exporta páginas (D-35). |
 
 `app/providers/AppProviders` crea las dependencias reales con `createAuthDependencies(httpClient)` y las inyecta con `AuthProvider`. Los tests las sustituyen por el mismo Context, sin mocks de módulos.
