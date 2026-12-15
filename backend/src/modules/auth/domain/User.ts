@@ -25,8 +25,8 @@ export const isActive = (user: User): boolean => user.disabledAt === null && use
 
 export const toUserView = (user: User): UserView => ({ id: user.id, email: user.email, name: user.name });
 
-/** Email normalizado: sin espacios alrededor y en minúsculas. */
-export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
+/** Email normalizado: sin espacios alrededor y en minúsculas (compartido con `projects`). */
+export { normalizeEmail } from '#src/shared/domain/email.js';
 
 export const NAME_MIN_LENGTH = 2;
 export const NAME_MAX_LENGTH = 80;

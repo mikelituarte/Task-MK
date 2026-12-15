@@ -20,6 +20,7 @@ import { ResetPassword } from '#src/modules/auth/application/ResetPassword.js';
 import { RevokeAllSessions } from '#src/modules/auth/application/RevokeAllSessions.js';
 import { SessionIssuer, type SessionSettings } from '#src/modules/auth/application/SessionIssuer.js';
 import { PasswordPolicy } from '#src/modules/auth/domain/PasswordPolicy.js';
+import { normalizeEmail } from '#src/modules/auth/domain/User.js';
 import type { PasswordHasher } from '#src/modules/auth/domain/ports.js';
 import { AUTH_PATHS, createAuthRoutes } from '#src/modules/auth/infrastructure/http/authRoutes.js';
 import { SessionCookies } from '#src/modules/auth/infrastructure/http/cookies.js';
@@ -245,6 +246,8 @@ export interface UserSummary {
 
 export interface UserLookup {
   findByIds(ids: readonly string[]): Promise<UserSummary[]>;
+  /** Solo el ID de la cuenta con ese email (normalizado aquí), o `null`. */
+  findIdByEmail(email: string): Promise<string | null>;
 }
 
 /**
@@ -257,5 +260,6 @@ export const createUserLookup = (db: Db): UserLookup => {
   return {
     findByIds: async (ids) =>
       (await users.findManyByIds(ids)).map((user) => ({ id: user.id, name: user.name, email: user.email })),
+    findIdByEmail: async (email) => (await users.findByEmail(normalizeEmail(email)))?.id ?? null,
   };
 };
