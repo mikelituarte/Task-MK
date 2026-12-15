@@ -16,4 +16,9 @@ export class InMemoryUserDirectory implements UserDirectory {
     this.calls += 1;
     return Promise.resolve(ids.flatMap((id) => (this.users.has(id) ? [{ ...this.users.get(id)! }] : [])));
   }
+
+  findIdByEmail(email: string): Promise<Id | null> {
+    this.calls += 1;
+    return Promise.resolve([...this.users.values()].find((user) => user.email === email)?.id ?? null);
+  }
 }

@@ -47,3 +47,42 @@ export class QuotaExceededError extends DomainError {
     super('Has alcanzado el número máximo de proyectos');
   }
 }
+
+/** Cuota de miembros superada al invitar o al aceptar (D-25). */
+export class MemberQuotaExceededError extends DomainError {
+  readonly code = 'QUOTA_EXCEEDED';
+
+  constructor() {
+    super('El proyecto ha alcanzado el número máximo de miembros');
+  }
+}
+
+/**
+ * Invitación inexistente, no vigente (aceptada, rechazada, cancelada o caducada), de otro
+ * proyecto o de otro usuario: el mismo cuerpo en todos los casos (§8.3).
+ */
+export class InvitationNotFoundError extends DomainError {
+  readonly code = 'INVITATION_NOT_FOUND';
+
+  constructor() {
+    super('La invitación no existe');
+  }
+}
+
+/** El usuario objetivo no es miembro del proyecto (tras comprobar la pertenencia del actor). */
+export class MemberNotFoundError extends DomainError {
+  readonly code = 'MEMBER_NOT_FOUND';
+
+  constructor() {
+    super('El usuario no es miembro del proyecto');
+  }
+}
+
+/** La operación dejaría el proyecto sin `owner` (§4.5, «Último `owner`»). */
+export class LastOwnerError extends DomainError {
+  readonly code = 'LAST_OWNER';
+
+  constructor() {
+    super('El proyecto debe tener al menos un propietario');
+  }
+}

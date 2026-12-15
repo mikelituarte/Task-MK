@@ -3,11 +3,14 @@ import type { Db } from 'mongodb';
 import type { AppDependencies } from '#src/app.js';
 import { createAuthModule, createUserLookup, type AuthModuleDependencies } from '#src/modules/auth/index.js';
 import { createProjectsModule } from '#src/modules/projects/index.js';
+import { createRateLimiter } from '#src/shared/infrastructure/http/middlewares/rateLimit.js';
 
 export interface ApiCompositionDependencies extends AuthModuleDependencies {
   db: Db;
   /** Cuota de proyectos por usuario; por defecto la de §8.5. */
   projectQuota?: number;
+  /** Cuota de miembros por proyecto; por defecto la de §8.5. */
+  memberQuota?: number;
 }
 
 export type ApiComposition = Pick<AppDependencies, 'modules' | 'guards' | 'sessionReader' | 'generalRateLimitExempt'>;
@@ -25,10 +28,21 @@ export const composeApi = async (deps: ApiCompositionDependencies): Promise<ApiC
     securityEvents: deps.securityEvents,
     userDirectory: createUserLookup(deps.db),
     ...(deps.projectQuota === undefined ? {} : { projectQuota: deps.projectQuota }),
+    ...(deps.memberQuota === undefined ? {} : { memberQuota: deps.memberQuota }),
   });
+  // Límite `invitations` (§8.5): 20/h por usuario, no por IP. Va tras autenticación y CSRF, así
+  // que cuenta toda petición con sesión y CSRF válidos, también las que acaban en 4xx.
+  const invitations = createRateLimiter(
+    {
+      name: 'invitations',
+      rule: deps.rateLimits.invitations,
+      keyGenerator: (req) => `user:${req.actor?.userId ?? ''}`,
+    },
+    { logger: deps.logger, securityEvents: deps.securityEvents },
+  );
   return {
     modules: [auth.routes, projects.routes],
-    guards: auth.guards,
+    guards: { ...auth.guards, limiters: { ...auth.guards.limiters, invitations } },
     sessionReader: auth.sessionReader,
     generalRateLimitExempt: auth.generalRateLimitExempt,
   };

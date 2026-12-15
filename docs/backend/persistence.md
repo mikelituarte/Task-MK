@@ -84,7 +84,7 @@ Está en `backend/test/support/` y no necesita Docker:
 
 | Fichero | Función |
 |---|---|
-| `mongo.ts` | Arranca un `mongod` 8.0.38 temporal con `mongodb-memory-server`, opcionalmente con autenticación, y da una base de datos por fichero de test (`uniqueDatabaseName`, `migratedDatabase`) |
+| `mongo.ts` | Arranca un `mongod` 8.0.38 temporal con `mongodb-memory-server`, opcionalmente con autenticación o argumentos extra (`--noscripting`), y da una base de datos por fichero de test (`uniqueDatabaseName`, `migratedDatabase`) |
 | `migrations.ts` | Carga las migraciones reales con `require` (son CommonJS) y aplica `up(db, client)` en orden de nombre. No depende de `migrate-mongo` |
 | `indexes.ts` | Tabla de índices esperada y `indexDifferences(db)`, que compara con `listIndexes` |
 

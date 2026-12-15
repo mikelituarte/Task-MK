@@ -53,7 +53,10 @@ describe('MongoProjectRepository (mongod real con migraciones)', () => {
   let mongo: TestMongo;
   let db: Db;
   let repo: MongoProjectRepository;
-  const presenter = new ProjectPresenter({ findByIds: () => Promise.resolve([]) });
+  const presenter = new ProjectPresenter({
+    findByIds: () => Promise.resolve([]),
+    findIdByEmail: () => Promise.resolve(null),
+  });
 
   beforeAll(async () => {
     mongo = await startMongo();

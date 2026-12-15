@@ -610,6 +610,316 @@ paths:
         '404': { $ref: '#/components/responses/ProjectNotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: inviteMember
+      summary: Invitar a un email
+      description: |
+        Solo `owner`. Las invitaciones no envían correo: el invitado las ve en `GET /invitations`
+        cuando tiene cuenta con ese email.
+
+        **Respuesta neutra (SEC-014, D-42):** siempre 202 con `{ "status": "accepted" }`,
+        exista o no una cuenta con ese email, y también si ya es miembro, en cuyo caso no se
+        crea nada. Estado, cuerpo y cabeceras son idénticos en los tres casos (solo cambian
+        `X-Request-Id`, `Date` y los contadores del actor en `RateLimit`), y el trabajo hecho
+        es el mismo: una lectura del proyecto y una de usuarios.
+
+        Crea o renueva la invitación `pending` de (`projectId`, `email`) con un único `upsert`:
+        al reinvitar, también si había caducado y aún no se ha borrado, mantiene su `id` y
+        renueva `role`, `invitedBy` y `expiresAt` (14 días). Se puede invitar como `owner`.
+        El email se normaliza (espacios y minúsculas) y solo se usa como valor de igualdad.
+
+        Orden: pertenencia (404) → rol (403) → archivado (422 `PROJECT_ARCHIVED`) → cuota de
+        100 miembros (422 `QUOTA_EXCEEDED`; las invitaciones pendientes no cuentan, D-25).
+
+        CSRF de sesión. Límite propio de **20 peticiones/hora por usuario** (no por IP), que
+        cuenta toda petición con sesión y CSRF válidos, también las que acaban en 4xx; además
+        del general con sesión.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InviteMemberRequest' }
+      responses:
+        '202':
+          description: Petición aceptada. Siempre el mismo cuerpo.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitationAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalidOrForbidden' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: |
+            `PROJECT_ARCHIVED` (proyecto archivado) o `QUOTA_EXCEEDED` (el proyecto ya tiene 100
+            miembros).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listProjectInvitations
+      summary: Invitaciones pendientes del proyecto
+      description: |
+        Solo `owner`, también en un proyecto archivado. Solo las invitaciones `pending` y sin
+        caducar (no hay histórico). Orden total y estable: `expiresAt` descendente (la más
+        reciente o renovada primero) y, en empate, `id` descendente.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Página de invitaciones.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectInvitationPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: '`FORBIDDEN`: miembro sin el rol `owner` (se registra `abuse.forbidden`).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}/invitations/{invitationId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/InvitationId'
+    delete:
+      operationId: cancelInvitation
+      summary: Cancelar una invitación
+      description: |
+        Solo `owner`, también en un proyecto archivado (D-10). La invitación se busca dentro del
+        proyecto: una de otro proyecto da 404. Pasa a `cancelled`. Una invitación ya aceptada,
+        rechazada, cancelada o caducada da 404 `INVITATION_NOT_FOUND`, igual que un ID
+        inexistente.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Invitación cancelada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalidOrForbidden' }
+        '404':
+          description: |
+            `PROJECT_NOT_FOUND` (el proyecto no existe o el actor no es miembro) o
+            `INVITATION_NOT_FOUND` (inexistente, no vigente o de otro proyecto).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/invitations:
+    get:
+      operationId: listMyInvitations
+      summary: Mis invitaciones pendientes
+      description: |
+        Invitaciones `pending` y sin caducar dirigidas al email de la cuenta del actor (nunca
+        se toma de la query). Incluye las de proyectos archivados: al aceptarlas, 422.
+        Orden: `expiresAt` descendente y, en empate, `id` descendente. `meta.total` sirve de
+        indicador de invitaciones pendientes (`plan-frontend` D-18).
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Página de invitaciones.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyInvitationPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/invitations/{invitationId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      operationId: acceptInvitation
+      summary: Aceptar una invitación
+      description: |
+        Solo el invitado. Une al actor al proyecto con el rol de la invitación y la marca
+        `accepted`. Idempotente ante fallos: si la invitación sigue `pending` y el actor ya es
+        miembro, se completa sin duplicarlo. La cuota de 50 proyectos no se comprueba (D-25).
+
+        Proyecto archivado (D-10) o con 100 miembros: 422, y la invitación **sigue `pending`**.
+        Otro usuario, una invitación no `pending` o caducada, o un ID inexistente: el mismo 404
+        `INVITATION_NOT_FOUND`.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: El proyecto, con el actor ya como miembro.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '404': { $ref: '#/components/responses/InvitationNotFound' }
+        '422':
+          description: |
+            `PROJECT_ARCHIVED` o `QUOTA_EXCEEDED` (100 miembros). La invitación sigue pendiente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/invitations/{invitationId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      operationId: declineInvitation
+      summary: Rechazar una invitación
+      description: |
+        Solo el invitado; permitido aunque el proyecto esté archivado (D-10). La invitación pasa
+        a `declined` y el proyecto no cambia. Mismas reglas de 404 que aceptar.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Invitación rechazada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '404': { $ref: '#/components/responses/InvitationNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}/members/me:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    delete:
+      operationId: leaveProject
+      summary: Abandonar el proyecto
+      description: |
+        Cualquier miembro, también en un proyecto archivado. El último `owner` no puede
+        abandonar (422 `LAST_OWNER`). La comprobación es atómica: un único `updateOne` cuyo
+        filtro exige que quede otro `owner`.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: El actor ya no es miembro.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '422': { $ref: '#/components/responses/LastOwner' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}/members/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/UserId'
+    patch:
+      operationId: changeMemberRole
+      summary: Cambiar el rol de un miembro
+      description: |
+        Solo `owner`. Orden: pertenencia del actor (404 `PROJECT_NOT_FOUND`) → rol (403) →
+        objetivo no miembro (404 `MEMBER_NOT_FOUND`) → archivado (422 `PROJECT_ARCHIVED`) →
+        último `owner` (422 `LAST_OWNER`). Asignar el rol que ya tiene responde 200 sin cambios
+        ni evento. Un `owner` puede degradarse a sí mismo si hay otro `owner`. La comprobación
+        de último `owner` es atómica (un único `updateOne` con `$expr`).
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeMemberRoleRequest' }
+      responses:
+        '200':
+          description: El proyecto con el rol cambiado.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalidOrForbidden' }
+        '404': { $ref: '#/components/responses/ProjectOrMemberNotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: '`PROJECT_ARCHIVED` o `LAST_OWNER`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: removeMember
+      summary: Quitar a un miembro
+      description: |
+        Solo `owner`, también en un proyecto archivado. Con el propio `userId` equivale a
+        abandonar (evento `project.member.left`); un `member` debe usar `/members/me`. El último
+        `owner` no puede quitarse (422 `LAST_OWNER`). Orden: 404 `PROJECT_NOT_FOUND` → 403 →
+        404 `MEMBER_NOT_FOUND` → 422.
+      tags: [projects]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Miembro retirado.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalidOrForbidden' }
+        '404': { $ref: '#/components/responses/ProjectOrMemberNotFound' }
+        '422': { $ref: '#/components/responses/LastOwner' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   securitySchemes:
     accessCookie:
@@ -654,6 +964,20 @@ components:
       in: query
       required: false
       schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      description: 24 hexadecimales en minúsculas. Otro formato da 400 antes de consultar.
+      schema: { type: string, pattern: '^[0-9a-f]{24}$' }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: |
+        24 hexadecimales en minúsculas. `me` tiene su propia ruta (`DELETE …/members/me`); en
+        `PATCH`, `me` da 400.
+      schema: { type: string, pattern: '^[0-9a-f]{24}$' }
   headers:
     X-Request-Id:
       description: Identificador de la petición, generado por el backend. Coincide con `error.requestId`.
@@ -896,6 +1220,85 @@ components:
           type: string
           maxLength: 2000
           description: Se recorta antes de validar; `""` la vacía.
+    InviteMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Se normaliza a minúsculas. No hace falta que tenga cuenta.
+        role: { $ref: '#/components/schemas/ProjectRole' }
+    InvitationAccepted:
+      type: object
+      additionalProperties: false
+      required: [status]
+      description: Cuerpo fijo del 202 al invitar (D-42).
+      properties:
+        status: { type: string, const: accepted }
+    InvitationStatus:
+      type: string
+      enum: [pending, accepted, declined, cancelled]
+    ProjectInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, email, role, status, invitedBy, expiresAt]
+      properties:
+        id: { type: string, pattern: '^[0-9a-f]{24}$' }
+        projectId: { type: string, pattern: '^[0-9a-f]{24}$' }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/ProjectRole' }
+        status:
+          allOf: [{ $ref: '#/components/schemas/InvitationStatus' }]
+          description: En `GET …/invitations` siempre `pending`.
+        invitedBy:
+          type: string
+          pattern: '^[0-9a-f]{24}$'
+          description: '`owner` que creó o renovó la invitación por última vez.'
+        expiresAt:
+          type: string
+          format: date-time
+          description: 14 días desde que se creó o renovó.
+    ProjectInvitationPage:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ProjectInvitation' }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    MyInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, projectId, projectName, role, invitedByName, expiresAt]
+      description: Sin emails (`plan-frontend` D-18).
+      properties:
+        id: { type: string, pattern: '^[0-9a-f]{24}$' }
+        projectId: { type: string, pattern: '^[0-9a-f]{24}$' }
+        projectName: { type: string }
+        role: { $ref: '#/components/schemas/ProjectRole' }
+        invitedByName:
+          type: string
+          description: Nombre actual de quien invitó. «Usuario eliminado» si la cuenta no existe.
+        expiresAt: { type: string, format: date-time }
+    MyInvitationPage:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/MyInvitation' }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    ChangeMemberRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: { $ref: '#/components/schemas/ProjectRole' }
   responses:
     BadRequest:
       description: '`VALIDATION_ERROR`: parámetros, query o body no válidos, o JSON mal formado.'
@@ -959,10 +1362,29 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    InvitationNotFound:
+      description: |
+        `INVITATION_NOT_FOUND`: la invitación no existe, ya no está pendiente, ha caducado o es de
+        otro usuario. Mismo cuerpo en todos los casos (solo cambia `requestId`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ProjectOrMemberNotFound:
+      description: |
+        `PROJECT_NOT_FOUND` (el proyecto no existe o el actor no es miembro) o
+        `MEMBER_NOT_FOUND` (el usuario objetivo no es miembro).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    LastOwner:
+      description: '`LAST_OWNER`: la operación dejaría el proyecto sin `owner`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
 tags:
   - name: health
     description: Health checks
   - name: auth
     description: Sesión, login, CSRF, alta, recuperación y cambio de contraseña
   - name: projects
-    description: Proyectos, archivado y miembros (invitaciones y roles llegan en BE-F6)
+    description: Proyectos, archivado, invitaciones y miembros

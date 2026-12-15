@@ -48,6 +48,8 @@ export interface AuthTestOptions {
   modules?: readonly RouteModule[];
   /** Cuota de proyectos por usuario (REQ-Z09 con un valor bajo). */
   projectQuota?: number;
+  /** Cuota de miembros por proyecto (REQ-Z09 con un valor bajo). */
+  memberQuota?: number;
 }
 
 export interface AuthTestApp {
@@ -78,6 +80,7 @@ export const createAuthTestApp = async (db: Db, options: AuthTestOptions = {}): 
     rateLimits,
     passwordHasher: options.passwordHasher ?? (await testHasher()),
     ...(options.projectQuota === undefined ? {} : { projectQuota: options.projectQuota }),
+    ...(options.memberQuota === undefined ? {} : { memberQuota: options.memberQuota }),
   });
   const app = createApp({
     config,

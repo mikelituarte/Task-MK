@@ -105,7 +105,7 @@ Cada módulo declara sus rutas en un `RouteModule` (`shared/infrastructure/http/
 - autenticación;
 - CSRF;
 - límite de tasa;
-- fila de la matriz de autorización: `anonymous` y `user` desde F3, y `outsider`, `member` y `owner` desde F5 (`author` llegará con tareas);
+- fila de la matriz de autorización: `anonymous` y `user` desde F3; `outsider`, `member` y `owner` desde F5; `invitee` (el invitado de una invitación vigente) y `coOwner` (`owner` de un proyecto con otro `owner`) desde F6 (`author` llegará con tareas);
 - si lleva body JSON;
 - esquemas Zod de params, query y body.
 
@@ -114,7 +114,7 @@ Cadena por ruta:
 - con sesión: autenticación (401) → CSRF (403) → límite específico → `express.json` (100 KB, solo `application/json`) → validación → controller;
 - sin sesión (login, refresh…): límite específico → CSRF → `express.json` → validación → controller. El límite va primero para que cuenten también las peticiones sin token CSRF válido.
 
-Un límite puede ser una cadena de middlewares: el de refresh resuelve la familia de la cookie antes de contar.
+Un límite puede ser una cadena de middlewares: el de refresh resuelve la familia de la cookie antes de contar. El límite `invitations` (20/h por usuario, `POST /projects/:projectId/invitations`) lo crea `src/composition.ts` con clave por usuario.
 
 El constructor falla al arrancar en tres casos, de modo que nunca se monta una ruta desprotegida:
 
