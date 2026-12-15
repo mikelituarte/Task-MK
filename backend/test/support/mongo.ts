@@ -26,12 +26,17 @@ export interface TestMongo {
 export interface TestMongoOptions {
   /** Arranca mongod con autenticación y un usuario root (REQ-I04, D-19). */
   auth?: boolean;
+  /** Argumentos extra de mongod, p. ej. `--noscripting` como en producción. */
+  args?: string[];
 }
 
 export const startMongo = async (options: TestMongoOptions = {}): Promise<TestMongo> => {
-  const server = await MongoMemoryServer.create(
-    options.auth === true ? { auth: { enable: true, customRootName: ROOT_USER, customRootPwd: ROOT_PASSWORD } } : {},
-  );
+  const server = await MongoMemoryServer.create({
+    ...(options.auth === true
+      ? { auth: { enable: true, customRootName: ROOT_USER, customRootPwd: ROOT_PASSWORD } }
+      : {}),
+    ...(options.args === undefined ? {} : { instance: { args: options.args } }),
+  });
   const base = new URL(server.getUri());
   const uriFor = (database: string, credentials?: { user: string; password: string }): string => {
     const url = new URL(base);
