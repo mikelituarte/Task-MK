@@ -28,9 +28,14 @@ export interface MatrixRow {
   anonymous: number;
   /** Cualquier usuario autenticado, en rutas sin escenario de proyecto (`auth`, `GET /invitations`). */
   user?: number;
+  /** Usuario con una invitación vigente a la ruta (aceptar y rechazar); `user` es otro usuario. */
+  invitee?: number;
   outsider?: number;
   member?: number;
+  /** `owner` único del proyecto. */
   owner?: number;
+  /** `owner` de un proyecto con otro `owner` (abandonar sin ser el último). */
+  coOwner?: number;
   author?: number;
 }
 

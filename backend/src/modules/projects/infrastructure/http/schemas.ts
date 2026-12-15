@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { objectIdSchema, paginatedResponseSchema } from '#src/shared/infrastructure/http/schemas.js';
 
+import { INVITATION_STATUSES } from '#src/modules/projects/domain/ProjectInvitation.js';
 import {
   PROJECT_DESCRIPTION_MAX_LENGTH,
   PROJECT_KEY_PATTERN,
@@ -70,3 +71,65 @@ export const projectListResponseSchema = paginatedResponseSchema(projectResponse
 
 export type ProjectDto = z.infer<typeof projectResponseSchema>;
 export type ProjectMemberDto = z.infer<typeof projectMemberResponseSchema>;
+
+// Invitaciones y miembros (BE-F6).
+
+const role = z.enum(PROJECT_ROLES);
+
+/** `email` como en login (`auth`): se normaliza en el caso de uso y solo se usa como igualdad. */
+export const inviteMemberBodySchema = z.object({ email: z.email().max(254), role }).strict();
+
+export type InviteMemberBody = z.infer<typeof inviteMemberBodySchema>;
+
+export const projectInvitationParamsSchema = z
+  .object({ projectId: objectIdSchema, invitationId: objectIdSchema })
+  .strict();
+
+export type ProjectInvitationParams = z.infer<typeof projectInvitationParamsSchema>;
+
+export const invitationParamsSchema = z.object({ invitationId: objectIdSchema }).strict();
+
+export type InvitationParams = z.infer<typeof invitationParamsSchema>;
+
+/** `:userId` de 24 hexadecimales: `me` tiene su propia ruta, registrada antes. */
+export const memberParamsSchema = z.object({ projectId: objectIdSchema, userId: objectIdSchema }).strict();
+
+export type MemberParams = z.infer<typeof memberParamsSchema>;
+
+export const changeMemberRoleBodySchema = z.object({ role }).strict();
+
+export type ChangeMemberRoleBody = z.infer<typeof changeMemberRoleBodySchema>;
+
+/** Cuerpo del 202 al invitar: siempre el mismo (D-42, SEC-014). */
+export const invitationAcceptedResponseSchema = z.object({ status: z.literal('accepted') }).strict();
+
+export const projectInvitationResponseSchema = z
+  .object({
+    id: objectIdSchema,
+    projectId: objectIdSchema,
+    email: z.string(),
+    role,
+    status: z.enum(INVITATION_STATUSES),
+    invitedBy: objectIdSchema,
+    expiresAt: isoDate,
+  })
+  .strict();
+
+export const projectInvitationListResponseSchema = paginatedResponseSchema(projectInvitationResponseSchema);
+
+/** `plan-frontend` D-18: lo necesario para decidir con conocimiento, sin el email de nadie. */
+export const myInvitationResponseSchema = z
+  .object({
+    id: objectIdSchema,
+    projectId: objectIdSchema,
+    projectName: z.string(),
+    role,
+    invitedByName: z.string(),
+    expiresAt: isoDate,
+  })
+  .strict();
+
+export const myInvitationListResponseSchema = paginatedResponseSchema(myInvitationResponseSchema);
+
+export type ProjectInvitationDto = z.infer<typeof projectInvitationResponseSchema>;
+export type MyInvitationDto = z.infer<typeof myInvitationResponseSchema>;
