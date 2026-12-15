@@ -11,7 +11,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { AUTH_ERROR_CODES } from '../../domain';
 import { useRegisterPreview } from '../../application';
 import { InvalidLink } from '../components/InvalidLink';
-import { hasErrorCode } from '../formErrors';
+import { hasErrorCode } from '@/shared/ui/form/formErrors';
 import { RegisterForm } from '../forms/RegisterForm';
 import { authTexts } from '../texts';
 import { useFragmentToken } from '../useFragmentToken';

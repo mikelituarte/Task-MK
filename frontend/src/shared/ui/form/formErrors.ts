@@ -1,4 +1,5 @@
-// Errores del backend en los formularios (plan-frontend F4, tarea 8; D-16, D-40).
+// Errores del backend en los formularios (plan-frontend F4, tarea 8; D-16, D-40). Los usan todos los
+// módulos (§3.4, regla 5: lo que comparten dos módulos vive en `shared`).
 //
 // - Los `details` de un 400 se asignan a los campos del formulario con `setError`.
 // - Lo que no corresponde a un campo se muestra como mensaje general.
@@ -7,8 +8,6 @@ import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 
 import { isAppError } from '@/shared/domain';
 import { sharedTexts } from '@/shared/ui/texts';
-
-import { authTexts } from './texts';
 
 export function hasErrorCode(error: unknown, code: string): boolean {
   return isAppError(error) && error.code === code;
@@ -20,8 +19,8 @@ export function errorMessage(error: unknown): string {
   }
   if (error.kind === 'rateLimited') {
     return error.retryAfter !== undefined && error.retryAfter > 0
-      ? authTexts.errors.rateLimited(error.retryAfter)
-      : authTexts.errors.rateLimitedNoDelay;
+      ? sharedTexts.form.rateLimited(error.retryAfter)
+      : sharedTexts.form.rateLimitedNoDelay;
   }
   return error.message;
 }

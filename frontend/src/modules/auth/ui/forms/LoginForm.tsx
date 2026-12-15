@@ -8,8 +8,8 @@ import { isAppError } from '@/shared/domain';
 import { Button } from '@/shared/ui/button';
 
 import { useLogin } from '../../application';
-import { FormField } from '../components/FormField';
-import { errorMessage } from '../formErrors';
+import { FormField } from '@/shared/ui/form/FormField';
+import { errorMessage } from '@/shared/ui/form/formErrors';
 import { authTexts } from '../texts';
 
 import { loginSchema, type LoginValues } from './login.schema';

@@ -16,7 +16,7 @@ import {
 import { Button } from '@/shared/ui/button';
 
 import { useRevokeAllSessions } from '../../application';
-import { errorMessage } from '../formErrors';
+import { errorMessage } from '@/shared/ui/form/formErrors';
 import { authTexts } from '../texts';
 
 const texts = authTexts.account.revokeAll;

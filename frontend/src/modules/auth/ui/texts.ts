@@ -1,5 +1,5 @@
 // Textos del módulo auth (plan-frontend §3.6).
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+import { sharedTexts } from '@/shared/ui/texts';
 
 export const authTexts = {
   fields: {
@@ -21,13 +21,10 @@ export const authTexts = {
   },
   passwordHint: 'Entre 15 y 128 caracteres. Una frase larga es más fácil de recordar y más segura.',
   errors: {
-    // Espera del límite de tasa o del retardo por cuenta (D-40).
-    rateLimited: (seconds: number) => {
-      const wait =
-        seconds < 60 ? plural(seconds, 'segundo', 'segundos') : plural(Math.ceil(seconds / 60), 'minuto', 'minutos');
-      return `Demasiados intentos. Espera ${wait} y vuelve a intentarlo.`;
-    },
-    rateLimitedNoDelay: 'Demasiados intentos. Espera un momento y vuelve a intentarlo.',
+    // Espera del límite de tasa o del retardo por cuenta (D-40). Los textos son los compartidos de
+    // los formularios (`shared/ui/form/formErrors.ts`).
+    rateLimited: sharedTexts.form.rateLimited,
+    rateLimitedNoDelay: sharedTexts.form.rateLimitedNoDelay,
     invalidCurrentPassword: 'La contraseña actual no es correcta.',
     lastOwner:
       'Eres el único propietario de al menos un proyecto. Transfiere la propiedad a otro miembro antes de darte de baja.',
