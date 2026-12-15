@@ -19,8 +19,8 @@ import { Button } from '@/shared/ui/button';
 
 import { AUTH_ERROR_CODES } from '../../domain';
 import { useDeleteAccount } from '../../application';
-import { FormField } from '../components/FormField';
-import { applyFieldErrors, errorMessage, hasErrorCode } from '../formErrors';
+import { FormField } from '@/shared/ui/form/FormField';
+import { applyFieldErrors, errorMessage, hasErrorCode } from '@/shared/ui/form/formErrors';
 import { authTexts } from '../texts';
 
 import { deleteAccountSchema, type DeleteAccountValues } from './deleteAccount.schema';

@@ -1,4 +1,6 @@
 // Textos compartidos de la interfaz (plan-frontend §3.6).
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 export const sharedTexts = {
   appName: 'Task-MK',
   // Mensaje por defecto de cada tipo de AppError, cuando el backend no envía uno propio.
@@ -14,6 +16,16 @@ export const sharedTexts = {
     rateLimited: 'Demasiadas peticiones. Espera un momento e inténtalo de nuevo.',
     server: 'El servidor no está disponible en este momento. Inténtalo de nuevo más tarde.',
     contract: 'Se ha recibido una respuesta inesperada del servidor.',
+  },
+  // Errores de formulario comunes a todos los módulos (`shared/ui/form/formErrors.ts`).
+  form: {
+    // Espera del límite de tasa o del retardo por cuenta (D-40).
+    rateLimited: (seconds: number) => {
+      const wait =
+        seconds < 60 ? plural(seconds, 'segundo', 'segundos') : plural(Math.ceil(seconds / 60), 'minuto', 'minutos');
+      return `Demasiados intentos. Espera ${wait} y vuelve a intentarlo.`;
+    },
+    rateLimitedNoDelay: 'Demasiados intentos. Espera un momento y vuelve a intentarlo.',
   },
   theme: {
     label: 'Tema',
