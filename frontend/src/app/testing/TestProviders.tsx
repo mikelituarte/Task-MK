@@ -1,15 +1,28 @@
-// Providers para los tests de `app` (rutas, layouts): React Query y un módulo auth falso, inyectado
-// por su Context público (plan-frontend §6.2: sin mocks de módulos). No lo importa el código de la
-// aplicación, así que no llega al build.
+// Providers para los tests de `app` (rutas, layouts): React Query y módulos auth y projects falsos,
+// inyectados por sus Context públicos (plan-frontend §6.2: sin mocks de módulos). No lo importa el
+// código de la aplicación, así que no llega al build.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { AuthProvider, type AuthDependencies, type User } from '@/modules/auth';
+import { ProjectsProvider, type Project, type ProjectsDependencies } from '@/modules/projects';
 import { AppError } from '@/shared/domain';
 
 type Repository = AuthDependencies['repository'];
+type ProjectRepository = ProjectsDependencies['repository'];
 
 export const TEST_USER: User = { id: '0123456789abcdef01234567', email: 'ana@example.com', name: 'Ana' };
+
+export const TEST_PROJECT: Project = {
+  id: 'abcdefabcdefabcdefabcdef',
+  key: 'WEB',
+  name: 'Web corporativa',
+  createdBy: TEST_USER.id,
+  members: [{ userId: TEST_USER.id, name: TEST_USER.name, role: 'owner', email: TEST_USER.email }],
+  archived: false,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  updatedAt: '2026-12-01T10:00:00.000Z',
+};
 
 const unavailable = () => Promise.reject(new AppError({ kind: 'network', message: 'sin red en el test' }));
 
@@ -46,11 +59,35 @@ export function createTestAuth(options: { hasSession?: boolean; repository?: Par
   return { deps, setHasSession };
 }
 
-export function TestProviders({ children, auth }: { children: ReactNode; auth?: AuthDependencies }) {
+// Repositorio de proyectos con un único proyecto, `TEST_PROJECT`; las escrituras no tienen red.
+export function createTestProjects(repository: Partial<ProjectRepository> = {}): ProjectsDependencies {
+  const notFound = () => Promise.reject(new AppError({ kind: 'notFound', status: 404, message: 'no encontrado' }));
+  return {
+    repository: {
+      list: () => Promise.resolve({ data: [TEST_PROJECT], meta: { page: 1, pageSize: 20, total: 1 } }),
+      get: (projectId) => (projectId === TEST_PROJECT.id ? Promise.resolve(TEST_PROJECT) : notFound()),
+      create: unavailable,
+      update: unavailable,
+      archive: unavailable,
+      unarchive: unavailable,
+      ...repository,
+    },
+  };
+}
+
+interface TestProvidersProps {
+  children: ReactNode;
+  auth?: AuthDependencies;
+  projects?: ProjectsDependencies;
+}
+
+export function TestProviders({ children, auth, projects }: TestProvidersProps) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider value={auth ?? createTestAuth().deps}>{children}</AuthProvider>
+      <AuthProvider value={auth ?? createTestAuth().deps}>
+        <ProjectsProvider value={projects ?? createTestProjects()}>{children}</ProjectsProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }
