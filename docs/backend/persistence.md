@@ -15,7 +15,7 @@ MongoDB 8.0.38, instancia única y sin transacciones. El backend usa el driver n
 | `projects` | `projects` | Proyectos y miembros |
 | `project_invitations` | `projects` | Invitaciones |
 | `tasks` | `tasks` | Tareas, con borrado lógico (`deletedAt`) |
-| `counters` | `tasks` | Secuencia del `code` por proyecto. Sobrevive a la purga, así que un `code` no se reutiliza |
+| `counters` | `tasks` | Secuencia del `code` por proyecto (`_id` = `projectId`, `seq`), con `findOneAndUpdate`, `$inc` y `upsert` (ver [`tasks.md`](tasks.md#contador-de-code-45)). Sobrevive a la purga, así que un `code` no se reutiliza |
 
 `migrate-mongo` usa además la colección `migrations` para registrar las migraciones aplicadas. El backend no la toca.
 
@@ -76,7 +76,26 @@ Comprobado con MongoDB 8.0.38 en `test/migrations/explain.test.ts`:
 - La lematización en español funciona: «despliegues» encuentra «despliegue».
 - Sin `deletedAt: null`, el planificador no puede usar los índices parciales.
 
-No hace falta cambiar ninguna definición de `raw-backend.md` §8. Este resultado cierra plan-infrastructure V-12.
+No hace falta cambiar ninguna definición de `raw-backend.md` §8.
+
+### Consultas de `tasks` (BE-F7)
+
+El `explain` de las consultas reales del módulo `tasks` está en `src/modules/tasks/infrastructure/persistence/explain.mongo.test.ts`. Las consultas se construyen con las mismas funciones que usa el repositorio (`listFilter`, `sortStages`, `notDeleted`), sobre 1200 tareas en tres proyectos y con `--noscripting`. Resultado con MongoDB 8.0.38 (2026-12-20):
+
+| Consulta | Plan ganador |
+|---|---|
+| Listado sin filtros (`-createdAt`, `priority`, `-dueDate`) | `IXSCAN` sobre `tasks_project_status` (prefijo `projectId`) → `FETCH`; en `-createdAt`, `SORT` en memoria |
+| Listado por `status` | `IXSCAN` sobre `tasks_project_status` |
+| Listado por `assigneeId` | `IXSCAN` sobre `tasks_project_assignee` |
+| Listado con `q` (también con `status`) | `IXSCAN` sobre `tasks_text` con el prefijo `projectId` → `FETCH` → `TEXT_MATCH` |
+| Conteo del listado (`meta.total`) | `COUNT_SCAN` sobre el índice parcial correspondiente; con `q`, `tasks_text` |
+| Guard: tarea por `_id` con `deletedAt: null` | `IXSCAN` sobre `_id_` |
+| Guard: pertenencia en `projects` (`_id` y `members.userId`) | `IXSCAN` sobre `_id_` |
+| Cuota (`countForQuota`, incluye eliminadas) | `COUNT_SCAN` sobre `tasks_project_code_unique` (no parcial) |
+
+Ninguna hace `COLLSCAN`. El orden no usa índice: se ordena en memoria sobre las coincidencias del proyecto, que la cuota acota a 10 000. En `priority`, `status` y `dueDate`, el `$sort` va después del `$addFields` del rango calculado. Con `$skip` y `$limit` es un *top-k*. En las últimas páginas de un proyecto grande, MongoDB 8 puede apoyarse en disco (`allowDiskUseByDefault`). No se ha añadido ningún índice: M1 y M2 son inmutables y BE-F7 no tiene migraciones.
+
+Junto con el apartado anterior, este resultado cierra plan-infrastructure V-12.
 
 ## Arnés de integración
 
@@ -93,7 +112,7 @@ Los tests nunca crean índices por su cuenta: la base de datos se prepara con la
 | Test | Qué comprueba |
 |---|---|
 | `test/migrations/indexes.test.ts` | Las ocho colecciones. Cada índice con su nombre y opciones, sin otros; la comprobación falla si se elimina un índice o cambia una opción. Claves duplicadas: email, `{ projectId, code }` aunque una tarea esté eliminada, invitaciones `pending` (dos iguales con una no `pending` se admiten), `key` de proyecto y hashes de tokens |
-| `test/migrations/explain.test.ts` | V-12 |
+| `test/migrations/explain.test.ts` | V-12 con consultas sintéticas. Las consultas reales de `tasks` están en `src/modules/tasks/infrastructure/persistence/explain.mongo.test.ts` |
 | `test/migrations/up-down.test.ts` | Orden de carga. `up` → `down` → `up` de cada migración, y que `down` deshace exactamente su `up` |
 | `test/migrations/app-role.test.ts` | REQ-I04 (D-19), con un `mongod` con autenticación y un rol con los privilegios de `taskmkApp` de `init.js`:<br>- `app` inserta, lee, actualiza y borra en las ocho colecciones;<br>- no puede `drop`, `createIndex`, `dropIndex`, `dropDatabase` ni `listIndexes` |
 

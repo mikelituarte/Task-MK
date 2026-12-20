@@ -105,7 +105,7 @@ Cada módulo declara sus rutas en un `RouteModule` (`shared/infrastructure/http/
 - autenticación;
 - CSRF;
 - límite de tasa;
-- fila de la matriz de autorización: `anonymous` y `user` desde F3; `outsider`, `member` y `owner` desde F5; `invitee` (el invitado de una invitación vigente) y `coOwner` (`owner` de un proyecto con otro `owner`) desde F6 (`author` llegará con tareas);
+- fila de la matriz de autorización: `anonymous` y `user` desde F3; `outsider`, `member` y `owner` desde F5; `invitee` (el invitado de una invitación vigente) y `coOwner` (`owner` de un proyecto con otro `owner`) desde F6; `author` (el `member` que creó la tarea, en las rutas `/tasks/:taskId`) desde F7;
 - si lleva body JSON;
 - esquemas Zod de params, query y body.
 
@@ -114,7 +114,7 @@ Cadena por ruta:
 - con sesión: autenticación (401) → CSRF (403) → límite específico → `express.json` (100 KB, solo `application/json`) → validación → controller;
 - sin sesión (login, refresh…): límite específico → CSRF → `express.json` → validación → controller. El límite va primero para que cuenten también las peticiones sin token CSRF válido.
 
-Un límite puede ser una cadena de middlewares: el de refresh resuelve la familia de la cookie antes de contar. El límite `invitations` (20/h por usuario, `POST /projects/:projectId/invitations`) lo crea `src/composition.ts` con clave por usuario.
+Un límite puede ser una cadena de middlewares: el de refresh resuelve la familia de la cookie antes de contar. El límite `invitations` (20/h por usuario, `POST /projects/:projectId/invitations`) lo crea `src/composition.ts` con clave por usuario. Las rutas de `tasks` solo usan el límite general.
 
 El constructor falla al arrancar en tres casos, de modo que nunca se monta una ruta desprotegida:
 
@@ -184,6 +184,6 @@ Comprobado el 2026-12-06 con la imagen `prod`, `mongo:8.0.38` y las restriccione
 | `test/api/health.test.ts` | 200 y 503 contra un `mongod` real |
 | `test/api/main.test.ts` | Arranque y `SIGTERM` con código 0; errores de configuración y de conexión sin secretos |
 
-Los tests de `auth`, incluida la matriz de autorización, están en [`authentication.md`](authentication.md#tests). Los de `projects`, en [`projects.md`](projects.md#tests).
+Los tests de `auth`, incluida la matriz de autorización, están en [`authentication.md`](authentication.md#tests). Los de `projects`, en [`projects.md`](projects.md#tests). Los de `tasks`, en [`tasks.md`](tasks.md#tests).
 
 `test/support/app.ts` crea la app con límites altos, logger en memoria, reloj fijo y secretos de test.

@@ -100,6 +100,7 @@ Los imports se escriben con extensión `.js` (`#src/shared/domain/DomainError.js
 - `shared/infrastructure` no importa módulos.
 - Un módulo no importa el interior de otro. `app.ts`, `main.ts` y `src/cli/` solo acceden a los módulos por su `index.ts`.
 - Los `*.test.ts` pueden importar paquetes (Vitest, Supertest), el arnés de `test/` y, en `application`, la `infrastructure` de su módulo (los `InMemory*Repository`).
+- Barrera contra BOLA de `tasks` (§3.6): solo `TaskAccessGuard`, su test, los adaptadores de persistencia de `tasks` y `tasks/index.ts` pueden importar el puerto interno de lectura sin actor (`no-restricted-imports`, ver [`tasks.md`](tasks.md#barrera-contra-bola-36)).
 - Prohibidos `console`, `export default`, `eval` y `new Function`. `export default` solo se admite en `eslint.config.js` y `vitest.config.ts`, porque esas herramientas lo exigen.
 
 `test/lint/boundaries.test.ts` comprueba estas reglas con código de ejemplo. Por ejemplo, un import de `mongodb` desde `domain` falla.
