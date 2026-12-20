@@ -46,7 +46,7 @@ El router solo registra la ruta si `import.meta.env.DEV`. En el build de producc
 
 ## Layouts (`src/app/layouts`)
 
-- `AppLayout`: cabecera con el nombre, navegación (Proyectos, Invitaciones y Cuenta), selector de tema y contenido en `Suspense`. El número de invitaciones pendientes es un hueco que rellena F6.
+- `AppLayout`: cabecera con el nombre, navegación (Proyectos, Invitaciones y Cuenta), selector de tema y contenido en `Suspense`. Junto a «Invitaciones», el número de invitaciones pendientes (F6): `usePendingInvitationsCount` de `modules/projects/index.ts`; ver [`projects.md`](projects.md).
 - `AuthLayout`: columna centrada, con selector de tema.
 
 ## Tema (`src/shared/ui/theme`)
