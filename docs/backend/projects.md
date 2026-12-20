@@ -14,6 +14,8 @@ Módulo `projects`: alta, listado, detalle, edición, archivado y desarchivado (
 
 `src/composition.ts` compone los módulos de la API para `main.ts` y para el arnés de tests. El puerto `UserDirectory` se define en `projects` y se implementa con `createUserLookup` de `auth`, sobre su repositorio de usuarios. Expone solo `findByIds` (lote de `id`, `name` y `email`) y `findIdByEmail` (solo el ID, para detectar «ya miembro»). Nunca expone `passwordHash` ni campos de estado. `normalizeEmail` está en `shared/domain/email.ts`, así que `auth` y `projects` normalizan igual.
 
+En sentido contrario, `projects/index.ts` exporta `createProjectMembershipLookup(db)`, que implementa el puerto `ProjectMembershipChecker` de `tasks` sobre `MongoProjectRepository.findForMember`: rol, `archived` y `key` del proyecto **para un usuario dado**, sin leer nunca un proyecto sin actor (ver [`tasks.md`](tasks.md)).
+
 Ningún módulo importa el interior de otro: el cruce se hace solo a través de los `index.ts` (plan-backend §3.3, reglas 5 y 6).
 
 ## Barrera contra BOLA
@@ -149,7 +151,7 @@ Además de los campos comunes (`event`, `userId`, `ip`, `requestId`, `result`), 
 | `src/modules/projects/infrastructure/persistence/membership.mongo.test.ts` | Contra `mongod` arrancado con `--noscripting`: forma del documento, invitaciones simultáneas al mismo email, filtros de vigencia, cancelar dentro del proyecto, planes de consulta sin `COLLSCAN`, cuota atómica (99 miembros y 6 aceptaciones simultáneas), REQ-Z05 (degradaciones mutuas, expulsiones mutuas, degradar y abandonar a la vez), aceptar en paralelo y fallo del paso 2. Cada prueba de concurrencia se repite 8 veces |
 | `test/api/projects.test.ts` | Rutas de BE-F5: 401, 404 con el mismo cuerpo que un ID inexistente, 400 por ID mal formado, 403 sin CSRF o sin rol, 400 con body y query inválidos (incluidas claves con `$` o `.`), camino feliz validado con los esquemas Zod de respuesta, `email` solo para `owner`, cuota inyectada, 422 en archivado y eventos |
 | `test/api/membership.test.ts` | Rutas de BE-F6: 401, 404 con el mismo cuerpo que un ID inexistente, 403 sin CSRF o sin rol, 400 (roles fuera de lista, claves con `$` o `.`, IDs mal formados), camino feliz validado con Zod. Además: respuesta neutra, una invitación no da acceso, tabla de archivados (REQ-Z06), límite de invitaciones con el valor real y eventos sin email |
-| `test/api/matrix.test.ts` | Columnas `anonymous`, `user`, `invitee`, `outsider`, `member`, `owner` y `coOwner` para las quince rutas de proyectos |
+| `test/api/matrix.test.ts` | Columnas `anonymous`, `user`, `invitee`, `outsider`, `member`, `owner` y `coOwner` para las quince rutas de proyectos. Desde BE-F7, `outsider` es miembro de otro proyecto con sus propias tareas |
 
 El planificador de MongoDB 8.0.38 elige `_id_` para la consulta del guard, porque `_id` es único y más selectivo. El test acepta `_id_` o `projects_members_userId` y prohíbe `COLLSCAN`. El listado sí usa `projects_members_userId`.
 

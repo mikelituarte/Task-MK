@@ -20,6 +20,7 @@ import { ProjectPresenter } from '#src/modules/projects/application/ProjectPrese
 import { ArchiveProject, UnarchiveProject } from '#src/modules/projects/application/SetProjectArchived.js';
 import { UpdateProject } from '#src/modules/projects/application/UpdateProject.js';
 import type { UserDirectory } from '#src/modules/projects/domain/ports.js';
+import { roleOf, type ProjectRole } from '#src/modules/projects/domain/Project.js';
 import { createMembershipRoutes } from '#src/modules/projects/infrastructure/http/membershipRoutes.js';
 import { createProjectRoutes } from '#src/modules/projects/infrastructure/http/projectRoutes.js';
 import { MongoInvitationRepository } from '#src/modules/projects/infrastructure/persistence/MongoInvitationRepository.js';
@@ -82,4 +83,37 @@ export const createProjectsModule = (deps: ProjectsModuleDependencies): Projects
     leaveProject: new LeaveProject(members),
   });
   return { routes: { name: projectRoutes.name, routes: [...projectRoutes.routes, ...membershipRoutes] } };
+};
+
+/** Pertenencia de un usuario a un proyecto, tal como la consume `tasks` (§3.5). */
+export interface ProjectMembershipView {
+  projectId: string;
+  role: ProjectRole;
+  archived: boolean;
+  key: string;
+}
+
+export interface ProjectMembershipLookup {
+  membershipOf(projectId: string, userId: string): Promise<ProjectMembershipView | null>;
+  isMember(projectId: string, userId: string): Promise<boolean>;
+}
+
+/**
+ * Implementación del puerto `ProjectMembershipChecker` de `tasks` (plan-backend §3.5) sobre el
+ * repositorio de `projects`, sin que un módulo importe el interior del otro. Solo lee por la
+ * barrera de §3.6 (`_id` y `members.userId` en el mismo filtro): nunca carga un proyecto sin actor.
+ */
+export const createProjectMembershipLookup = (db: Db): ProjectMembershipLookup => {
+  const projects = new MongoProjectRepository(db);
+  const membershipOf = async (projectId: string, userId: string): Promise<ProjectMembershipView | null> => {
+    const project = await projects.findForMember(projectId, userId);
+    const role = project === null ? null : roleOf(project, userId);
+    return project === null || role === null
+      ? null
+      : { projectId: project.id, role, archived: project.archived, key: project.key };
+  };
+  return {
+    membershipOf,
+    isMember: async (projectId, userId) => (await membershipOf(projectId, userId)) !== null,
+  };
 };

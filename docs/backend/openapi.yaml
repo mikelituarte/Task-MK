@@ -920,6 +920,245 @@ paths:
         '422': { $ref: '#/components/responses/LastOwner' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/projects/{projectId}/tasks:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listTasks
+      summary: Listar las tareas de un proyecto
+      description: |
+        Cualquier miembro, también si el proyecto está archivado. Nunca devuelve tareas
+        eliminadas. Un no miembro recibe el mismo 404 que un ID inexistente.
+
+        Filtros con **un único valor** cada uno: un parámetro repetido (`?status=a&status=b`), con
+        forma de objeto (`?status[$ne]=x`), una clave desconocida o una clave con `$` o `.` dan 400.
+
+        Orden por defecto `-createdAt`. Todos los órdenes son totales y estables entre páginas:
+        el desempate es `id` en la misma dirección que el criterio. `priority` y `status` se
+        ordenan por su orden semántico (D-24): `low < medium < high < critical` y `todo`,
+        `in_progress`, `in_review`, `done`, `blocked`. En `dueDate` y `-dueDate`, las tareas sin
+        fecha van siempre al final. Con `q` y sin `sort`, el orden sigue siendo `-createdAt` (no
+        hay orden por relevancia).
+
+        `meta.total` sale de un conteo aparte: con escrituras simultáneas puede diferir
+        levemente del número de tareas de las páginas. El Kanban pide `status=<x>&pageSize=100`
+        por columna y avanza `page` (D-33). Límite general con sesión.
+      tags: [tasks]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/TaskStatusFilter'
+        - $ref: '#/components/parameters/TaskPriorityFilter'
+        - $ref: '#/components/parameters/TaskTypeFilter'
+        - $ref: '#/components/parameters/TaskAssigneeFilter'
+        - $ref: '#/components/parameters/TaskSearch'
+        - $ref: '#/components/parameters/TaskSort'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Página de tareas.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createTask
+      summary: Crear una tarea
+      description: |
+        Cualquier miembro. La tarea nace en `todo`, con `priority` `medium` si no se indica y con
+        el actor como `reporterId`. `code` es `<KEY>-<n>`, secuencial por proyecto: puede tener
+        huecos y nunca se reutiliza, tampoco tras eliminar. Vacíos según D-17: `description` `""`
+        y `assigneeId`, `dueDate` y `estimate` `null`. `null` en estos tres equivale a omitirlos.
+
+        Orden: pertenencia (404 `PROJECT_NOT_FOUND`) → archivado (422 `PROJECT_ARCHIVED`) →
+        cuota (422 `QUOTA_EXCEEDED`) → `assigneeId` no miembro (422 `ASSIGNEE_NOT_MEMBER`).
+
+        Cuota: 10 000 tareas por proyecto, **incluidas las eliminadas** aún no purgadas (D-25;
+        se purgan a los 90 días). Se comprueba antes de insertar: con altas simultáneas puede
+        excederse levemente.
+
+        CSRF de sesión; límite general con sesión (60 mutaciones/min por usuario).
+      tags: [tasks]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTaskRequest' }
+      responses:
+        '201':
+          description: Tarea creada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '404': { $ref: '#/components/responses/ProjectNotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: |
+            `PROJECT_ARCHIVED` (proyecto archivado), `QUOTA_EXCEEDED` (10 000 tareas) o
+            `ASSIGNEE_NOT_MEMBER` (`assigneeId` no es miembro del proyecto).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/tasks/{taskId}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      operationId: getTask
+      summary: Ver una tarea
+      description: |
+        Cualquier miembro del proyecto de la tarea, también si está archivado. Una tarea
+        inexistente, eliminada o de un proyecto del que el actor no es miembro dan el mismo 404
+        `TASK_NOT_FOUND` (solo cambia `requestId`).
+      tags: [tasks]
+      security:
+        - accessCookie: []
+      responses:
+        '200':
+          description: La tarea.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/TaskNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateTask
+      summary: Editar una tarea
+      description: |
+        Cualquier miembro. Solo `title`, `description`, `priority`, `type`, `assigneeId`, `dueDate`
+        y `estimate`, al menos uno. Cualquier otra clave (`status`, `projectId`, `reporterId`,
+        `code`, `deletedAt`, `id`, `createdAt`…) o `{}` dan 400 (REQ-Z03). `status` cambia solo con
+        `PATCH /tasks/{taskId}/status`.
+
+        `null` vacía `assigneeId`, `dueDate` y `estimate`; `""` vacía `description` (D-17).
+        `assigneeId` solo se comprueba **si cambia** (D-34): una tarea asignada a un antiguo
+        miembro se puede editar sin tocar ese campo, o reenviándolo igual. Repetir los valores
+        actuales responde 200 y actualiza `updatedAt`.
+
+        Orden: 404 `TASK_NOT_FOUND` → 422 `PROJECT_ARCHIVED` → 422 `ASSIGNEE_NOT_MEMBER`. Si la
+        tarea se elimina mientras tanto, 404: la edición nunca la restaura.
+      tags: [tasks]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTaskRequest' }
+      responses:
+        '200':
+          description: Tarea actualizada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '404': { $ref: '#/components/responses/TaskNotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: '`PROJECT_ARCHIVED` o `ASSIGNEE_NOT_MEMBER` (el nuevo `assigneeId` no es miembro).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteTask
+      summary: Eliminar una tarea
+      description: |
+        `owner` del proyecto o autor de la tarea (`reporterId`); otro miembro recibe 403
+        `FORBIDDEN` y se registra `abuse.forbidden`. Borrado lógico: la tarea deja de aparecer en
+        consultas, listados y búsquedas, su `code` no se reutiliza y se purga a los 90 días.
+        Emite `task.deleted` con `projectId` y `taskId`.
+
+        Orden: 404 `TASK_NOT_FOUND` → 403 `FORBIDDEN` → 422 `PROJECT_ARCHIVED`. Una tarea ya
+        eliminada da 404.
+      tags: [tasks]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Tarea eliminada.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: |
+            `CSRF_INVALID` (token ausente o no válido) o `FORBIDDEN` (ni `owner` ni autor; se
+            registra `abuse.forbidden`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404': { $ref: '#/components/responses/TaskNotFound' }
+        '422': { $ref: '#/components/responses/ProjectArchived' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/tasks/{taskId}/status:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    patch:
+      operationId: changeTaskStatus
+      summary: Cambiar el estado de una tarea
+      description: |
+        Cualquier miembro. Transiciones libres entre los cinco estados (D-27). El mismo estado
+        responde 200 sin cambios y sin tocar `updatedAt`. Solo escribe `status` y `updatedAt`, de
+        modo que no pisa una edición simultánea. Orden: 404 → 422 `PROJECT_ARCHIVED`.
+      tags: [tasks]
+      security:
+        - accessCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeTaskStatusRequest' }
+      responses:
+        '200':
+          description: Tarea con el estado nuevo.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '404': { $ref: '#/components/responses/TaskNotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ProjectArchived' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   securitySchemes:
     accessCookie:
@@ -978,6 +1217,55 @@ components:
         24 hexadecimales en minúsculas. `me` tiene su propia ruta (`DELETE …/members/me`); en
         `PATCH`, `me` da 400.
       schema: { type: string, pattern: '^[0-9a-f]{24}$' }
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: 24 hexadecimales en minúsculas. Otro formato da 400 antes de consultar.
+      schema: { type: string, pattern: '^[0-9a-f]{24}$' }
+    TaskStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Un único valor.
+      schema: { $ref: '#/components/schemas/TaskStatus' }
+    TaskPriorityFilter:
+      name: priority
+      in: query
+      required: false
+      description: Un único valor.
+      schema: { $ref: '#/components/schemas/TaskPriority' }
+    TaskTypeFilter:
+      name: type
+      in: query
+      required: false
+      description: Un único valor.
+      schema: { $ref: '#/components/schemas/TaskType' }
+    TaskAssigneeFilter:
+      name: assigneeId
+      in: query
+      required: false
+      description: Un único ID de 24 hexadecimales. No hay valor para «sin asignar».
+      schema: { type: string, pattern: '^[0-9a-f]{24}$' }
+    TaskSearch:
+      name: q
+      in: query
+      required: false
+      description: |
+        Búsqueda de texto en `title` y `description`, con lematización en español (D-26). Hasta
+        100 caracteres; tras recortar, al menos uno (vacío da 400). Es texto literal: las
+        comillas no forman frases y un `-` inicial no niega. Basta con que coincida uno de los
+        términos.
+      schema: { type: string, minLength: 1, maxLength: 100 }
+    TaskSort:
+      name: sort
+      in: query
+      required: false
+      description: Campo de orden, con `-` delante para descendente. Por defecto `-createdAt`.
+      schema:
+        type: string
+        enum:
+          [createdAt, -createdAt, updatedAt, -updatedAt, dueDate, -dueDate, priority, -priority, status, -status]
   headers:
     X-Request-Id:
       description: Identificador de la petición, generado por el backend. Coincide con `error.requestId`.
@@ -1299,6 +1587,124 @@ components:
       required: [role]
       properties:
         role: { $ref: '#/components/schemas/ProjectRole' }
+    TaskStatus:
+      type: string
+      enum: [todo, in_progress, in_review, done, blocked]
+    TaskPriority:
+      type: string
+      enum: [low, medium, high, critical]
+    TaskType:
+      type: string
+      enum: [feature, bug, chore, spike]
+    Task:
+      type: object
+      additionalProperties: false
+      description: Todos los campos llegan siempre; los vacíos son `""` o `null` (D-17).
+      required:
+        [id, projectId, code, title, description, status, priority, type, assigneeId, reporterId, dueDate, estimate, createdAt, updatedAt]
+      properties:
+        id: { type: string, pattern: '^[0-9a-f]{24}$' }
+        projectId: { type: string, pattern: '^[0-9a-f]{24}$' }
+        code:
+          type: string
+          pattern: '^[A-Z]{2,6}-[1-9][0-9]*$'
+          description: '`<KEY>-<n>`, secuencial por proyecto. Admite huecos; nunca se reutiliza.'
+        title: { type: string, minLength: 3, maxLength: 200 }
+        description:
+          type: string
+          maxLength: 10000
+          description: Texto plano. Siempre string; vacío si no se indicó.
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        type: { $ref: '#/components/schemas/TaskType' }
+        assigneeId:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{24}$'
+          description: Puede ser un antiguo miembro (D-34).
+        reporterId:
+          type: string
+          pattern: '^[0-9a-f]{24}$'
+          description: Quien creó la tarea. Inmutable.
+        dueDate:
+          type: [string, 'null']
+          format: date-time
+          description: Instante UTC (D-47). El frontend envía medianoche UTC.
+        estimate: { type: [integer, 'null'], minimum: 0, maximum: 1000000 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TaskPage:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Task' }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    TaskDueDate:
+      type: [string, 'null']
+      format: date-time
+      description: |
+        Instante ISO 8601 en UTC con `Z` (`2027-03-01T00:00:00Z`; un desplazamiento como `+02:00`
+        da 400). Fecha de calendario real, desde 2000-01-01 (incluido) hasta 2100-01-01
+        (excluido). Se admiten fechas pasadas. `null` vacía.
+    TaskEstimate:
+      type: [integer, 'null']
+      minimum: 0
+      maximum: 1000000
+      description: Número JSON entero; `1.5`, `-1` o `"3"` dan 400. `null` vacía.
+    CreateTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [title, type]
+      description: '`status`, `projectId`, `reporterId` o `code` dan 400.'
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: Se recortan los espacios de los extremos antes de validar.
+        type: { $ref: '#/components/schemas/TaskType' }
+        description:
+          type: string
+          maxLength: 10000
+          description: Se recorta antes de validar.
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        assigneeId:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{24}$'
+          description: Debe ser miembro del proyecto (422 `ASSIGNEE_NOT_MEMBER`).
+        dueDate: { $ref: '#/components/schemas/TaskDueDate' }
+        estimate: { $ref: '#/components/schemas/TaskEstimate' }
+    UpdateTaskRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Lista cerrada, al menos un campo; `{}` o cualquier otra clave dan 400.
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: Se recortan los espacios de los extremos antes de validar.
+        description:
+          type: string
+          maxLength: 10000
+          description: Se recorta antes de validar; `""` la vacía.
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        type: { $ref: '#/components/schemas/TaskType' }
+        assigneeId:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{24}$'
+          description: '`null` desasigna. Solo se comprueba si cambia (D-34).'
+        dueDate: { $ref: '#/components/schemas/TaskDueDate' }
+        estimate: { $ref: '#/components/schemas/TaskEstimate' }
+    ChangeTaskStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/TaskStatus' }
   responses:
     BadRequest:
       description: '`VALIDATION_ERROR`: parámetros, query o body no válidos, o JSON mal formado.'
@@ -1381,6 +1787,13 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    TaskNotFound:
+      description: |
+        `TASK_NOT_FOUND`: la tarea no existe, está eliminada **o** el usuario no es miembro de su
+        proyecto. Mismo cuerpo en todos los casos (solo cambia `requestId`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
 tags:
   - name: health
     description: Health checks
@@ -1388,3 +1801,5 @@ tags:
     description: Sesión, login, CSRF, alta, recuperación y cambio de contraseña
   - name: projects
     description: Proyectos, archivado, invitaciones y miembros
+  - name: tasks
+    description: Tareas, filtros y búsqueda, estado y borrado lógico

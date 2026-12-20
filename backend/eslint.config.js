@@ -28,6 +28,40 @@ const INFRA_ONLY_PACKAGES = [
   'pino-http',
 ];
 
+/**
+ * Barrera contra BOLA (plan-backend §3.6): la lectura de una tarea por ID sin actor vive solo en
+ * un puerto interno de `TaskAccessGuard`. Nadie más lo importa, ni a su adaptador Mongo; las
+ * excepciones son el propio guard, su test, los adaptadores que lo implementan y la composición.
+ */
+const UNSCOPED_TASK_LOOKUP = [
+  {
+    // Por nombre de fichero: cubre el alias #src/* y las rutas relativas.
+    regex: '(^|/)UnscopedTaskLookup(\\.[jt]s)?$',
+    message: 'Solo TaskAccessGuard lee tareas por ID sin actor: carga la tarea con el guard (plan-backend §3.6).',
+  },
+  {
+    regex: '(^|/)MongoTaskRepository(\\.[jt]s)?$',
+    importNames: ['MongoUnscopedTaskLookup'],
+    message: 'Solo la composición de tasks crea la lectura sin actor del guard (plan-backend §3.6).',
+  },
+];
+const UNSCOPED_TASK_LOOKUP_ALLOWED = [
+  'src/modules/tasks/application/TaskAccessGuard.ts',
+  'src/modules/tasks/application/TaskAccessGuard.test.ts',
+  'src/modules/tasks/infrastructure/persistence/**/*.ts',
+  'src/modules/tasks/index.ts',
+];
+const FORBIDDEN_PACKAGES = ['cors', 'mongoose', 'dotenv'];
+const restrictedImports = (packages, message, { lookup }) => [
+  'error',
+  {
+    paths: packages.map((name) => ({ name, message })),
+    ...(lookup ? { patterns: UNSCOPED_TASK_LOOKUP } : {}),
+  },
+];
+const FORBIDDEN_MESSAGE = 'Dependencia prohibida (plan-backend §3.4).';
+const INFRA_ONLY_MESSAGE = 'Solo infrastructure usa este paquete (plan-backend §3.3).';
+
 export default defineConfig(
   { ignores: ['dist/', 'coverage/', 'node_modules/'] },
 
@@ -157,15 +191,7 @@ export default defineConfig(
           message: 'Sin export default: usa exports con nombre.',
         },
       ],
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: ['cors', 'mongoose', 'dotenv'].map((name) => ({
-            name,
-            message: 'Dependencia prohibida (plan-backend §3.4).',
-          })),
-        },
-      ],
+      'no-restricted-imports': restrictedImports(FORBIDDEN_PACKAGES, FORBIDDEN_MESSAGE, { lookup: true }),
     },
   },
 
@@ -173,15 +199,26 @@ export default defineConfig(
     files: ['src/modules/*/{domain,application}/**/*.ts', 'src/shared/{domain,application}/**/*.ts'],
     ignores: ['**/*.test.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: ['cors', 'mongoose', 'dotenv', ...INFRA_ONLY_PACKAGES].map((name) => ({
-            name,
-            message: 'Solo infrastructure usa este paquete (plan-backend §3.3).',
-          })),
-        },
-      ],
+      'no-restricted-imports': restrictedImports([...FORBIDDEN_PACKAGES, ...INFRA_ONLY_PACKAGES], INFRA_ONLY_MESSAGE, {
+        lookup: true,
+      }),
+    },
+  },
+
+  // Excepciones a la barrera de §3.6. Cada bloque repite la lista de paquetes de su capa, porque
+  // en la configuración plana el último bloque sustituye las opciones de la regla.
+  {
+    files: UNSCOPED_TASK_LOOKUP_ALLOWED,
+    rules: {
+      'no-restricted-imports': restrictedImports(FORBIDDEN_PACKAGES, FORBIDDEN_MESSAGE, { lookup: false }),
+    },
+  },
+  {
+    files: ['src/modules/tasks/application/TaskAccessGuard.ts'],
+    rules: {
+      'no-restricted-imports': restrictedImports([...FORBIDDEN_PACKAGES, ...INFRA_ONLY_PACKAGES], INFRA_ONLY_MESSAGE, {
+        lookup: false,
+      }),
     },
   },
 

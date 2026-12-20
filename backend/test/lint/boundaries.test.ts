@@ -53,4 +53,45 @@ describe('reglas de dependencia (plan-backend §3.3)', { timeout: 30_000 }, () =
     const rules = await lint('src/app.ts', "import cors from 'cors';\nexport const c = cors;\n");
     expect(rules).toContain('no-restricted-imports');
   });
+  describe('barrera contra BOLA de tasks (plan-backend §3.6)', () => {
+    const LOOKUP =
+      "import type { UnscopedTaskLookup } from '#src/modules/tasks/application/access/UnscopedTaskLookup.js';\nexport type L = UnscopedTaskLookup;\n";
+
+    it('otro caso de uso no puede importar el puerto interno del guard', async () => {
+      expect(await lint('src/modules/tasks/application/UpdateTask.ts', LOOKUP)).toContain('no-restricted-imports');
+      const relative =
+        "import type { UnscopedTaskLookup } from './access/UnscopedTaskLookup.js';\nexport type L = UnscopedTaskLookup;\n";
+      expect(await lint('src/modules/tasks/application/GetTask.ts', relative)).toContain('no-restricted-imports');
+    });
+
+    it('tampoco las rutas ni otro código pueden importarlo ni crear su adaptador Mongo', async () => {
+      expect(await lint('src/modules/tasks/infrastructure/http/taskRoutes.ts', LOOKUP)).toContain(
+        'no-restricted-imports',
+      );
+      const adapter =
+        "import { MongoUnscopedTaskLookup } from '#src/modules/tasks/infrastructure/persistence/MongoTaskRepository.js';\nexport const A = MongoUnscopedTaskLookup;\n";
+      expect(await lint('src/modules/tasks/infrastructure/http/taskRoutes.ts', adapter)).toContain(
+        'no-restricted-imports',
+      );
+      expect(await lint('src/composition.ts', adapter)).toContain('no-restricted-imports');
+    });
+
+    it('el guard, los adaptadores y la composición del módulo sí pueden', async () => {
+      expect(await lint('src/modules/tasks/application/TaskAccessGuard.ts', LOOKUP)).toEqual([]);
+      expect(await lint('src/modules/tasks/infrastructure/persistence/MongoTaskRepository.ts', LOOKUP)).toEqual([]);
+      const adapter =
+        "import { MongoUnscopedTaskLookup } from '#src/modules/tasks/infrastructure/persistence/MongoTaskRepository.js';\nexport const A = MongoUnscopedTaskLookup;\n";
+      expect(await lint('src/modules/tasks/index.ts', adapter)).toEqual([]);
+    });
+
+    it('la regla no sustituye la lista de paquetes prohibidos en application ni en el guard', async () => {
+      const express = "import express from 'express';\nexport const e = express;\n";
+      expect(await lint('src/modules/tasks/application/UpdateTask.ts', express)).toContain('no-restricted-imports');
+      expect(await lint('src/modules/tasks/application/TaskAccessGuard.ts', express)).toContain(
+        'no-restricted-imports',
+      );
+      const cors = "import cors from 'cors';\nexport const c = cors;\n";
+      expect(await lint('src/modules/tasks/index.ts', cors)).toContain('no-restricted-imports');
+    });
+  });
 });
