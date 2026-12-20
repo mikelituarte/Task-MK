@@ -1,8 +1,16 @@
 // Esquemas de respuesta y mappers (plan-frontend F5, tarea 2; D-08).
 import { describe, expect, it } from 'vitest';
 
-import { projectDto, projectPageDto } from './dto';
-import { toProject } from './mappers';
+import {
+  invitationAcceptedDto,
+  myInvitationDto,
+  myInvitationPageDto,
+  projectDto,
+  projectInvitationDto,
+  projectInvitationPageDto,
+  projectPageDto,
+} from './dto';
+import { toMyInvitation, toProject, toProjectInvitation } from './mappers';
 import { MEMBER, OWNER, makeProject, serialize } from './__mocks__/projectsServer';
 
 const asOwner = serialize(makeProject(), OWNER);
@@ -57,5 +65,65 @@ describe('projectDto y toProject', () => {
     expect(projectPageDto.safeParse({ data: [asOwner], meta: { page: 0, pageSize: 20, total: 1 } }).success).toBe(
       false,
     );
+  });
+});
+
+describe('invitaciones: DTO y mappers (F6)', () => {
+  const projectInvitation = {
+    id: '1111111111111111111111aa',
+    projectId: '0123456789abcdef01234567',
+    email: 'dani@example.com',
+    role: 'member',
+    status: 'pending',
+    invitedBy: OWNER.id,
+    expiresAt: '2026-12-29T12:00:00.000Z',
+  };
+  const myInvitation = {
+    id: '1111111111111111111111aa',
+    projectId: '0123456789abcdef01234567',
+    projectName: 'Web corporativa',
+    role: 'owner',
+    invitedByName: 'Ana Pérez',
+    expiresAt: '2026-12-29T12:00:00.000Z',
+  };
+
+  it('toProjectInvitation copia los campos del dominio y descarta los adicionales', () => {
+    const invitation = toProjectInvitation(projectInvitationDto.parse({ ...projectInvitation, extra: 1 }));
+    expect(invitation).toEqual({
+      id: projectInvitation.id,
+      projectId: projectInvitation.projectId,
+      email: 'dani@example.com',
+      role: 'member',
+      invitedBy: OWNER.id,
+      expiresAt: projectInvitation.expiresAt,
+    });
+  });
+
+  it('toMyInvitation no tiene emails y descarta campos adicionales', () => {
+    const invitation = toMyInvitation(myInvitationDto.parse({ ...myInvitation, invitedByEmail: 'x@example.com' }));
+    expect(invitation).toEqual(myInvitation);
+    expect(JSON.stringify(invitation)).not.toContain('@');
+  });
+
+  it.each([
+    ['rol desconocido', { role: 'admin' }],
+    ['id mal formado', { id: 'i1' }],
+    ['caducidad no ISO', { expiresAt: 'mañana' }],
+  ])('projectInvitationDto y myInvitationDto rechazan %s', (_case, patch) => {
+    expect(projectInvitationDto.safeParse({ ...projectInvitation, ...patch }).success).toBe(false);
+    expect(myInvitationDto.safeParse({ ...myInvitation, ...patch }).success).toBe(false);
+  });
+
+  it('las páginas exigen data y meta', () => {
+    const meta = { page: 1, pageSize: 100, total: 1 };
+    expect(projectInvitationPageDto.safeParse({ data: [projectInvitation], meta }).success).toBe(true);
+    expect(myInvitationPageDto.safeParse({ data: [myInvitation], meta }).success).toBe(true);
+    expect(myInvitationPageDto.safeParse({ data: [myInvitation] }).success).toBe(false);
+  });
+
+  it('el 202 de invitar solo admite { status: "accepted" }', () => {
+    expect(invitationAcceptedDto.safeParse({ status: 'accepted' }).success).toBe(true);
+    expect(invitationAcceptedDto.safeParse({ status: 'created' }).success).toBe(false);
+    expect(invitationAcceptedDto.safeParse({}).success).toBe(false);
   });
 });

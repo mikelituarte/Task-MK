@@ -1,11 +1,30 @@
 export {
+  useAcceptInvitation,
+  useCancelInvitation,
+  useChangeMemberRole,
+  useDeclineInvitation,
+  useInviteMember,
+  useLeaveProject,
+  useRemoveMember,
+  type ChangeMemberRoleInput,
+} from './membershipMutations';
+export {
   invalidateAfterProjectError,
   useArchiveProject,
   useCreateProject,
   useUnarchiveProject,
   useUpdateProject,
 } from './mutations';
-export { projectKeys } from './projectKeys';
+export { invitationKeys, projectKeys } from './projectKeys';
 export { ProjectsProvider, useProjectsDependencies, type ProjectsDependencies } from './ProjectsContext';
-export { PROJECTS_PAGE_SIZE, PROJECTS_STALE_TIME_MS, useProject, useProjects } from './queries';
+export {
+  INVITATIONS_PAGE_SIZE,
+  PROJECTS_PAGE_SIZE,
+  PROJECTS_STALE_TIME_MS,
+  useMyInvitations,
+  usePendingInvitationsCount,
+  useProject,
+  useProjectInvitations,
+  useProjects,
+} from './queries';
 export { useProjectPermissions, type ProjectPermissions } from './useProjectPermissions';

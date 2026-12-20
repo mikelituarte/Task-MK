@@ -5,4 +5,7 @@ export const PROJECT_ERROR_CODES = {
   projectArchived: 'PROJECT_ARCHIVED',
   quotaExceeded: 'QUOTA_EXCEEDED',
   forbidden: 'FORBIDDEN',
+  invitationNotFound: 'INVITATION_NOT_FOUND',
+  memberNotFound: 'MEMBER_NOT_FOUND',
+  lastOwner: 'LAST_OWNER',
 } as const;

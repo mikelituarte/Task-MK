@@ -59,7 +59,8 @@ export function createTestAuth(options: { hasSession?: boolean; repository?: Par
   return { deps, setHasSession };
 }
 
-// Repositorio de proyectos con un único proyecto, `TEST_PROJECT`; las escrituras no tienen red.
+// Repositorio de proyectos con un único proyecto, `TEST_PROJECT`, y sin invitaciones; las escrituras
+// no tienen red.
 export function createTestProjects(repository: Partial<ProjectRepository> = {}): ProjectsDependencies {
   const notFound = () => Promise.reject(new AppError({ kind: 'notFound', status: 404, message: 'no encontrado' }));
   return {
@@ -70,6 +71,16 @@ export function createTestProjects(repository: Partial<ProjectRepository> = {}):
       update: unavailable,
       archive: unavailable,
       unarchive: unavailable,
+      invite: unavailable,
+      listInvitations: unavailable,
+      cancelInvitation: unavailable,
+      // Sin invitaciones pendientes: el indicador de `AppLayout` no muestra número.
+      listMyInvitations: () => Promise.resolve({ data: [], meta: { page: 1, pageSize: 100, total: 0 } }),
+      acceptInvitation: unavailable,
+      declineInvitation: unavailable,
+      changeMemberRole: unavailable,
+      removeMember: unavailable,
+      leave: unavailable,
       ...repository,
     },
   };

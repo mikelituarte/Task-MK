@@ -58,3 +58,13 @@ export function renderProjectsRoutes(
   );
   return { ...harness, router, view };
 }
+
+// jsdom no implementa las APIs de puntero ni `scrollIntoView` que usa el `Select` de Radix.
+export function stubPointerApis(): void {
+  const proto = Element.prototype as unknown as Record<string, unknown>;
+  for (const name of ['hasPointerCapture', 'setPointerCapture', 'releasePointerCapture', 'scrollIntoView']) {
+    if (typeof proto[name] !== 'function') {
+      proto[name] = () => false;
+    }
+  }
+}
