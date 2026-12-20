@@ -20,6 +20,7 @@ import {
 } from '../support/auth.js';
 import { migratedDatabase, startMongo, type TestMongo } from '../support/mongo.js';
 import { addMember, insertInvitation, insertProject, newProjectKey } from '../support/projects.js';
+import { insertTask } from '../support/tasks.js';
 
 /**
  * Matriz de autorización (plan-backend §7, REQ-Z01) y arnés de REQ-Z02: el test se genera
@@ -88,6 +89,12 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
   'DELETE /api/v1/projects/:projectId/members/me': {},
   'PATCH /api/v1/projects/:projectId/members/:userId': { body: () => ({ role: 'owner' }) },
   'DELETE /api/v1/projects/:projectId/members/:userId': {},
+  'GET /api/v1/projects/:projectId/tasks': {},
+  'POST /api/v1/projects/:projectId/tasks': { body: () => ({ title: 'Tarea de la matriz', type: 'bug' }) },
+  'GET /api/v1/tasks/:taskId': {},
+  'PATCH /api/v1/tasks/:taskId': { body: () => ({ title: 'Título desde la matriz' }) },
+  'PATCH /api/v1/tasks/:taskId/status': { body: () => ({ status: 'done' }) },
+  'DELETE /api/v1/tasks/:taskId': {},
 };
 
 let DB: Db;
@@ -96,8 +103,17 @@ const inviteToken = async (): Promise<string> =>
 const resetToken = async (): Promise<string> =>
   tokenFromLink(await testAdministration(DB).issuePasswordResetLink.execute({ email: (await insertUser(DB)).email }));
 
-/** Columnas que existen en F6. `author` llega con tasks (F7). */
-const SUPPORTED_COLUMNS: readonly Column[] = ['anonymous', 'user', 'invitee', 'outsider', 'member', 'owner', 'coOwner'];
+/** Columnas de la matriz (plan-backend §7), con `author` desde F7. */
+const SUPPORTED_COLUMNS: readonly Column[] = [
+  'anonymous',
+  'user',
+  'invitee',
+  'outsider',
+  'member',
+  'owner',
+  'coOwner',
+  'author',
+];
 
 let MATRIX_USER: TestUser;
 
@@ -148,17 +164,33 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
    * `coOwner`, y ajeno en el resto. `:invitationId` es una invitación vigente de ese proyecto o,
    * en aceptar y rechazar, de un proyecto ajeno: para el email del actor en `invitee` y para otro
    * email en `user` y `anonymous`. `:userId` es otro miembro del proyecto.
+   *
+   * `outsider` es, desde F7, miembro de **otro** proyecto con sus propias tareas (REQ-Z01, Z02):
+   * el 404 no se debe a que no pertenezca a ningún proyecto. `:taskId` es una tarea del proyecto
+   * de la ruta creada por otro miembro, salvo en `author`, donde la creó el actor (`member`).
    */
   const pathFor = async (route: RouteDefinition, scenario: Scenario, column: Column, actor: Actor): Promise<string> => {
-    if (!route.path.includes(':projectId') && !route.path.includes(':invitationId')) {
+    if (!['projectId', 'invitationId', 'taskId'].some((param) => route.path.includes(`:${param}`))) {
       return route.path;
     }
     const ownerId = column === 'owner' && actor.user !== null ? actor.user.id : (await insertUser(db)).id;
     const projectId = await insertProject(db, { ownerId, archived: scenario.archived ?? false });
-    if ((column === 'member' || column === 'coOwner') && actor.user !== null) {
+    if ((column === 'member' || column === 'coOwner' || column === 'author') && actor.user !== null) {
       await addMember(db, projectId, actor.user.id, column === 'coOwner' ? 'owner' : 'member');
     }
+    if (column === 'outsider' && actor.user !== null) {
+      const ownProject = await insertProject(db, { ownerId: actor.user.id });
+      await insertTask(db, { projectId: ownProject, reporterId: actor.user.id });
+    }
     let path = route.path.replace(':projectId', projectId);
+    if (path.includes(':taskId')) {
+      let reporterId = actor.user?.id ?? ownerId;
+      if (column !== 'author') {
+        reporterId = (await insertUser(db)).id;
+        await addMember(db, projectId, reporterId);
+      }
+      path = path.replace(':taskId', await insertTask(db, { projectId, reporterId }));
+    }
     if (path.includes(':invitationId')) {
       const email = column === 'invitee' && actor.user !== null ? actor.user.email : newEmail('matriz-ajeno');
       path = path.replace(':invitationId', await insertInvitation(db, { projectId, email, invitedBy: ownerId }));
@@ -179,7 +211,7 @@ describe('matriz de autorización (REQ-Z01, REQ-Z02)', () => {
     expect(countRegisteredRoutes(ctx.app)).toBe(routes.length);
   });
 
-  it('solo hay columnas soportadas en F6', () => {
+  it('solo hay columnas soportadas', () => {
     for (const route of routes) {
       for (const column of Object.keys(route.matrix)) {
         expect(SUPPORTED_COLUMNS, `${keyOf(route)}: columna ${column}`).toContain(column);

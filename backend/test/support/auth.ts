@@ -50,11 +50,13 @@ export interface AuthTestOptions {
   projectQuota?: number;
   /** Cuota de miembros por proyecto (REQ-Z09 con un valor bajo). */
   memberQuota?: number;
+  /** Cuota de tareas por proyecto (REQ-Z09 con un valor bajo). */
+  taskQuota?: number;
 }
 
 export interface AuthTestApp {
   app: Express;
-  /** Módulos compuestos como en `main.ts` (auth y projects). */
+  /** Módulos compuestos como en `main.ts` (auth, projects y tasks). */
   api: ApiComposition;
   clock: MutableClock;
   events: RecordingSecurityEvents;
@@ -81,6 +83,7 @@ export const createAuthTestApp = async (db: Db, options: AuthTestOptions = {}): 
     passwordHasher: options.passwordHasher ?? (await testHasher()),
     ...(options.projectQuota === undefined ? {} : { projectQuota: options.projectQuota }),
     ...(options.memberQuota === undefined ? {} : { memberQuota: options.memberQuota }),
+    ...(options.taskQuota === undefined ? {} : { taskQuota: options.taskQuota }),
   });
   const app = createApp({
     config,
