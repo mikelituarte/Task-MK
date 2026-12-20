@@ -3,7 +3,8 @@
 //
 // - Invitar y cancelar invalidan las invitaciones del proyecto. Invitar lo hace siempre igual,
 //   exista o no la cuenta (SEC-014).
-// - Cambiar el rol escribe el proyecto devuelto; quitar invalida el detalle y las listas.
+// - Cambiar el rol escribe el proyecto devuelto (tras `onChanged`); quitar invalida el detalle y las
+//   listas.
 // - Abandonar quita el proyecto de la caché tras `onLeft` (que navega fuera), para que la página
 //   montada no lo vuelva a pedir.
 // - Aceptar escribe el proyecto devuelto e invalida las listas y mis invitaciones (y con ellas el
@@ -13,7 +14,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 
 import { isAppError, type Id } from '@/shared/domain';
 
-import { PROJECT_ERROR_CODES, type InviteMemberInput, type ProjectRole } from '../domain';
+import { PROJECT_ERROR_CODES, type InviteMemberInput, type Project, type ProjectRole } from '../domain';
 
 import { invalidateAfterProjectError, storeProject } from './mutations';
 import { useProjectsDependencies } from './ProjectsContext';
@@ -44,12 +45,20 @@ export interface ChangeMemberRoleInput {
   readonly role: ProjectRole;
 }
 
-export function useChangeMemberRole(projectId: Id) {
+// `onChanged` se llama antes de escribir el proyecto en la caché: quien se degrada a sí mismo sale de
+// los ajustes antes de que se pinten como «Sin permiso».
+export function useChangeMemberRole(
+  projectId: Id,
+  onChanged?: (project: Project, variables: ChangeMemberRoleInput) => void,
+) {
   const { repository } = useProjectsDependencies();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ userId, role }: ChangeMemberRoleInput) => repository.changeMemberRole(projectId, userId, role),
-    onSuccess: (project) => storeProject(queryClient, project),
+    onSuccess: (project, variables) => {
+      onChanged?.(project, variables);
+      return storeProject(queryClient, project);
+    },
     onError: (error) => invalidateAfterProjectError(queryClient, projectId, error),
   });
 }

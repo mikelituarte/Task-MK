@@ -1,9 +1,9 @@
 // Proyecto y sus miembros (plan-frontend F5, tarea 1; `Project` de openapi.yaml).
 import type { Id } from '@/shared/domain';
 
-export type ProjectRole = 'owner' | 'member';
+export const PROJECT_ROLES = ['owner', 'member'] as const;
 
-export const PROJECT_ROLES: readonly ProjectRole[] = ['owner', 'member'];
+export type ProjectRole = (typeof PROJECT_ROLES)[number];
 
 export interface ProjectMember {
   readonly userId: Id;

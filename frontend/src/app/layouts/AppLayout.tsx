@@ -1,11 +1,14 @@
 // Layout de las rutas protegidas (plan-frontend F3, tarea 4): navegación, selector de tema, logout y
-// contenido. El indicador de invitaciones pendientes es un hueco que rellena F6.
+// contenido. Junto a «Invitaciones», el número de invitaciones pendientes (F6, tarea 6): `meta.total`
+// de `GET /invitations`, sin tiempo real. Con 0, o si la consulta falla, no se pinta.
 import { LogOutIcon } from 'lucide-react';
 import { Suspense } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 
 import { useLogout } from '@/modules/auth';
+import { usePendingInvitationsCount } from '@/modules/projects';
 import { cn } from '@/shared/lib';
+import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { LoadingState } from '@/shared/ui/LoadingState';
 import { sharedTexts } from '@/shared/ui/texts';
@@ -13,10 +16,26 @@ import { ThemeToggle } from '@/shared/ui/theme/ThemeToggle';
 
 const NAV_ITEMS = [
   { to: '/projects', label: sharedTexts.navigation.projects },
-  // F6 añade aquí el número de invitaciones pendientes.
-  { to: '/invitations', label: sharedTexts.navigation.invitations },
+  { to: '/invitations', label: sharedTexts.navigation.invitations, pending: true },
   { to: '/account', label: sharedTexts.navigation.account },
 ] as const;
+
+function PendingInvitationsBadge() {
+  const count = usePendingInvitationsCount();
+  if (count === undefined || count === 0) {
+    return null;
+  }
+  // El número se ve en el distintivo; los lectores de pantalla oyen el texto completo como parte del
+  // nombre del enlace.
+  return (
+    <>
+      <Badge aria-hidden="true" className="ml-2 tabular-nums">
+        {count}
+      </Badge>
+      <span className="sr-only"> ({sharedTexts.navigation.pendingInvitations(count)})</span>
+    </>
+  );
+}
 
 function LogoutButton() {
   const logout = useLogout();
@@ -55,6 +74,7 @@ export function AppLayout() {
                 }
               >
                 {item.label}
+                {'pending' in item ? <PendingInvitationsBadge /> : null}
               </NavLink>
             ))}
           </nav>

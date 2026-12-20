@@ -214,7 +214,7 @@ describe('ProjectSettingsPage: archivar y desarchivar', () => {
     expect(requestsOf(backend, 'archive')).toHaveLength(0);
   });
 
-  it('en un archivado el owner solo puede desarchivar: ninguna otra acción de escritura', async () => {
+  it('en un archivado el owner solo puede desarchivar y quitar miembros (tabla de §7.3): ninguna otra escritura', async () => {
     const { backend } = renderSettings({ projects: [makeProject({ archived: true })] });
     await ownerView();
 
@@ -223,8 +223,14 @@ describe('ProjectSettingsPage: archivar y desarchivar', () => {
     expect(archiveButton()).not.toBeInTheDocument();
     expect(nameInput()).toBeDisabled();
     expect(descriptionInput()).toBeDisabled();
+    // Quitar miembros está permitido en un archivado (FE-F6); cambiar roles e invitar, no.
+    expect(await screen.findByText(projectsTexts.pendingInvitations.empty)).toBeInTheDocument();
     const writeButtons = screen.getAllByRole('button').filter((button) => !button.hasAttribute('disabled'));
-    expect(writeButtons.map((button) => button.textContent)).toEqual([texts.unarchive.submit]);
+    expect(writeButtons.map((button) => button.textContent)).toEqual([
+      projectsTexts.members.remove,
+      texts.unarchive.submit,
+    ]);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 
     await userEvent.click(unarchiveButton() as HTMLElement);
     expect(await screen.findByText(texts.unarchive.success)).toBeInTheDocument();

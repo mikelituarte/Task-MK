@@ -1,5 +1,6 @@
 // Resumen del proyecto (plan-frontend F5, tarea 4; D-34): datos, miembros y enlaces a tareas y
 // ajustes. Sin recuentos. El `email` de un miembro solo aparece si la respuesta lo incluye (SEC-017).
+// Incluye «Abandonar» para los dos roles, también en un archivado (F6, tarea 5).
 import { Link } from 'react-router-dom';
 
 import { useSession } from '@/modules/auth';
@@ -12,6 +13,7 @@ import { useProjectPermissions } from '../../application';
 import type { Project } from '../../domain';
 import { ArchivedBadge } from '../components/ArchivedBadge';
 import { ArchivedNotice } from '../components/ArchivedNotice';
+import { LeaveProjectSection } from '../components/LeaveProjectSection';
 import { ProjectGate } from '../components/ProjectGate';
 import { RoleBadge } from '../components/RoleBadge';
 import { projectsTexts } from '../texts';
@@ -92,6 +94,7 @@ function ProjectOverview({ project }: { readonly project: Project }) {
             <MembersTable project={project} />
           </CardContent>
         </Card>
+        <LeaveProjectSection projectId={project.id} owner={isOwner} />
       </div>
     </section>
   );

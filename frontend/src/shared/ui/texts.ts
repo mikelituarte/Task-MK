@@ -51,6 +51,7 @@ export const sharedTexts = {
     main: 'Navegación principal',
     projects: 'Proyectos',
     invitations: 'Invitaciones',
+    pendingInvitations: (n: number) => plural(n, 'invitación pendiente', 'invitaciones pendientes'),
     account: 'Cuenta',
     logout: 'Cerrar sesión',
   },
