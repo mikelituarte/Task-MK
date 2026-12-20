@@ -1,0 +1,8 @@
+// Códigos de error del backend que el módulo trata de forma específica (plan-backend §8.3).
+export const PROJECT_ERROR_CODES = {
+  projectNotFound: 'PROJECT_NOT_FOUND',
+  projectKeyTaken: 'PROJECT_KEY_TAKEN',
+  projectArchived: 'PROJECT_ARCHIVED',
+  quotaExceeded: 'QUOTA_EXCEEDED',
+  forbidden: 'FORBIDDEN',
+} as const;

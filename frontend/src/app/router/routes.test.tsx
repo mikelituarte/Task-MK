@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SessionStatusProvider, type SessionStatus } from '@/app/providers/sessionStatus';
-import { createTestAuth, TEST_USER, TestProviders } from '@/app/testing/TestProviders';
+import { createTestAuth, TEST_PROJECT, TEST_USER, TestProviders } from '@/app/testing/TestProviders';
 import { sharedTexts } from '@/shared/ui/texts';
 
 import { appRoutes } from './routes';
@@ -12,7 +12,8 @@ import { appRoutes } from './routes';
 function renderAt(path: string, status: SessionStatus) {
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
   render(
-    <TestProviders>
+    // Con sesión, el usuario de prueba es `owner` de TEST_PROJECT (los ajustes lo exigen).
+    <TestProviders auth={createTestAuth({ hasSession: status === 'authenticated' }).deps}>
       <SessionStatusProvider status={status}>
         <RouterProvider router={router} />
       </SessionStatusProvider>
@@ -38,9 +39,9 @@ describe('rutas (tabla de F3)', () => {
     ['/account', 'Cuenta'],
     ['/invitations', 'Invitaciones'],
     ['/projects', 'Proyectos'],
-    ['/projects/p1', 'Resumen del proyecto'],
-    ['/projects/p1/tasks', 'Tareas'],
-    ['/projects/p1/settings', 'Ajustes del proyecto'],
+    [`/projects/${TEST_PROJECT.id}`, TEST_PROJECT.name],
+    [`/projects/${TEST_PROJECT.id}/tasks`, 'Tareas'],
+    [`/projects/${TEST_PROJECT.id}/settings`, 'Ajustes del proyecto'],
   ])('%s es protegida y resuelve con sesión', async (path, title) => {
     const router = renderAt(path, 'authenticated');
     expect(await heading(title)).toBeInTheDocument();
@@ -49,7 +50,7 @@ describe('rutas (tabla de F3)', () => {
   });
 
   it('el detalle de una tarea se abre en un panel lateral sobre la lista', async () => {
-    renderAt('/projects/p1/tasks/t1', 'authenticated');
+    renderAt(`/projects/${TEST_PROJECT.id}/tasks/t1`, 'authenticated');
     expect(await screen.findByRole('dialog', { name: 'Detalle de la tarea' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Tareas', hidden: true })).toBeInTheDocument();
   });
@@ -81,10 +82,10 @@ describe('guards', () => {
   });
 
   it('ProtectedRoute redirige a /login sin sesión y recuerda el destino', async () => {
-    const router = renderAt('/projects/p1/tasks', 'anonymous');
+    const router = renderAt(`/projects/${TEST_PROJECT.id}/tasks`, 'anonymous');
     expect(await heading('Iniciar sesión')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
-    expect(router.state.location.state).toEqual({ from: '/projects/p1/tasks' });
+    expect(router.state.location.state).toEqual({ from: `/projects/${TEST_PROJECT.id}/tasks` });
   });
 
   it.each(['/login', '/register', '/reset-password'])(
@@ -103,17 +104,17 @@ describe('guards', () => {
 
   it('PublicOnlyRoute vuelve al destino que recordó ProtectedRoute', async () => {
     const router = createMemoryRouter(appRoutes, {
-      initialEntries: [{ pathname: '/login', state: { from: '/projects/p1/settings' } }],
+      initialEntries: [{ pathname: '/login', state: { from: `/projects/${TEST_PROJECT.id}/settings` } }],
     });
     render(
-      <TestProviders>
+      <TestProviders auth={createTestAuth({ hasSession: true }).deps}>
         <SessionStatusProvider status="authenticated">
           <RouterProvider router={router} />
         </SessionStatusProvider>
       </TestProviders>,
     );
     expect(await heading('Ajustes del proyecto')).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/projects/p1/settings');
+    expect(router.state.location.pathname).toBe(`/projects/${TEST_PROJECT.id}/settings`);
   });
 
   it.each(['//otro.example', '/\\otro.example', 'https://otro.example'])(

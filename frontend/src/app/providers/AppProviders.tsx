@@ -1,5 +1,5 @@
 // Providers de la aplicación (plan-frontend F3, tarea 2): límite de errores global, React Query,
-// dependencias del módulo auth, estado de sesión, router y toasts. Aquí se registra la reacción a
+// dependencias de los módulos auth y projects, estado de sesión, router y toasts. Aquí se registra la reacción a
 // «sesión terminada» de F2.
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
@@ -7,6 +7,7 @@ import { RouterProvider, type DataRouter } from 'react-router-dom';
 
 import { PUBLIC_ONLY_PATHS } from '@/app/paths';
 import { AuthProvider, createAuthDependencies } from '@/modules/auth';
+import { createProjectsDependencies, ProjectsProvider } from '@/modules/projects';
 import type { HttpClient } from '@/shared/infrastructure/http';
 import { Toaster } from '@/shared/ui/sonner';
 
@@ -22,6 +23,7 @@ interface AppProvidersProps {
 
 export function AppProviders({ router, queryClient, httpClient }: AppProvidersProps) {
   const auth = useMemo(() => createAuthDependencies(httpClient), [httpClient]);
+  const projects = useMemo(() => createProjectsDependencies(httpClient), [httpClient]);
 
   useEffect(
     () =>
@@ -42,9 +44,11 @@ export function AppProviders({ router, queryClient, httpClient }: AppProvidersPr
     <AppErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider value={auth}>
-          <SessionStatusProvider>
-            <RouterProvider router={router} />
-          </SessionStatusProvider>
+          <ProjectsProvider value={projects}>
+            <SessionStatusProvider>
+              <RouterProvider router={router} />
+            </SessionStatusProvider>
+          </ProjectsProvider>
         </AuthProvider>
         <Toaster />
       </QueryClientProvider>
