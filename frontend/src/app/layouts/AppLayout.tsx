@@ -20,21 +20,12 @@ const NAV_ITEMS = [
   { to: '/account', label: sharedTexts.navigation.account },
 ] as const;
 
-function PendingInvitationsBadge() {
-  const count = usePendingInvitationsCount();
-  if (count === undefined || count === 0) {
-    return null;
-  }
-  // El número se ve en el distintivo; los lectores de pantalla oyen el texto completo como parte del
-  // nombre del enlace.
-  return (
-    <>
-      <Badge aria-hidden="true" className="ml-2 tabular-nums">
-        {count}
-      </Badge>
-      <span className="sr-only"> ({sharedTexts.navigation.pendingInvitations(count)})</span>
-    </>
-  );
+// Con invitaciones pendientes, el enlace se anuncia con el texto completo; el número del distintivo
+// es solo visual.
+function navLabel(item: (typeof NAV_ITEMS)[number], pending: number | undefined): string | undefined {
+  return 'pending' in item && pending !== undefined && pending > 0
+    ? `${item.label}, ${sharedTexts.navigation.pendingInvitations(pending)}`
+    : undefined;
 }
 
 function LogoutButton() {
@@ -54,6 +45,7 @@ function LogoutButton() {
 }
 
 export function AppLayout() {
+  const pending = usePendingInvitationsCount();
   return (
     <div className="flex min-h-svh flex-col">
       <header className="border-b">
@@ -66,6 +58,7 @@ export function AppLayout() {
               <NavLink
                 key={item.to}
                 to={item.to}
+                aria-label={navLabel(item, pending)}
                 className={({ isActive }) =>
                   cn(
                     'rounded-md px-3 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground',
@@ -74,7 +67,11 @@ export function AppLayout() {
                 }
               >
                 {item.label}
-                {'pending' in item ? <PendingInvitationsBadge /> : null}
+                {navLabel(item, pending) === undefined ? null : (
+                  <Badge aria-hidden="true" className="ml-2 tabular-nums">
+                    {pending}
+                  </Badge>
+                )}
               </NavLink>
             ))}
           </nav>

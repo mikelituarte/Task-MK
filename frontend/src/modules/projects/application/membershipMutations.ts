@@ -45,19 +45,20 @@ export interface ChangeMemberRoleInput {
   readonly role: ProjectRole;
 }
 
-// `onChanged` se llama antes de escribir el proyecto en la caché: quien se degrada a sí mismo sale de
-// los ajustes antes de que se pinten como «Sin permiso».
+// `onChanged` se llama y se espera antes de escribir el proyecto en la caché: quien se degrada a sí
+// mismo sale de los ajustes (la navegación del router es asíncrona) antes de que se pinten como
+// «Sin permiso».
 export function useChangeMemberRole(
   projectId: Id,
-  onChanged?: (project: Project, variables: ChangeMemberRoleInput) => void,
+  onChanged?: (project: Project, variables: ChangeMemberRoleInput) => void | Promise<void>,
 ) {
   const { repository } = useProjectsDependencies();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ userId, role }: ChangeMemberRoleInput) => repository.changeMemberRole(projectId, userId, role),
-    onSuccess: (project, variables) => {
-      onChanged?.(project, variables);
-      return storeProject(queryClient, project);
+    onSuccess: async (project, variables) => {
+      await onChanged?.(project, variables);
+      await storeProject(queryClient, project);
     },
     onError: (error) => invalidateAfterProjectError(queryClient, projectId, error),
   });

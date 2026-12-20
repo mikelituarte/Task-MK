@@ -33,10 +33,10 @@ export function MembersSection({ project }: { readonly project: Project }) {
   const [removing, setRemoving] = useState<ProjectMember | null>(null);
   const isSelf = (member: ProjectMember) => member.userId === user?.id;
 
-  const changeRole = useChangeMemberRole(project.id, (_project, { userId, role }) => {
+  const changeRole = useChangeMemberRole(project.id, async (_project, { userId, role }) => {
     if (userId === user?.id && role === 'member') {
       toast.success(texts.demoted);
-      void navigate(`/projects/${project.id}`, { replace: true });
+      await navigate(`/projects/${project.id}`, { replace: true });
     }
   });
   const remove = useRemoveMember(project.id);

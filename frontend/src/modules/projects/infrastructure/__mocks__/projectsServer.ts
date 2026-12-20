@@ -1,9 +1,10 @@
 // Backend falso del módulo projects para los tests (plan-frontend §6.1 y §6.2), según openapi.yaml
-// y docs/backend/projects.md.
+// y docs/backend/projects.md: proyectos (BE-F5), invitaciones y miembros (BE-F6).
 //
 // - Orden del backend: autenticación → CSRF (mutaciones) → validación (400) → pertenencia (404) →
 //   rol (403) → archivado o regla de negocio (422).
 // - `email` de los miembros solo si quien pide es `owner` (SEC-017).
+// - Invitar responde siempre el mismo 202, con cuenta, sin cuenta o ya miembro (SEC-014).
 // - Guarda cada petición (método, ruta y cuerpo) y admite `override` por ruta para cada error.
 // - Sirve también `GET /auth/csrf` y `GET /auth/me` (el usuario actor), que usan el cliente HTTP y
 //   el módulo auth en los tests de páginas.
