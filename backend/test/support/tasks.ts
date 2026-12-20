@@ -24,12 +24,14 @@ export interface InsertTaskOptions {
   createdAt?: Date;
 }
 
+let taskSequence = 0;
+
 /** Inserta una tarea con todos los campos de §4.2 (vacíos a `null`, D-17). Devuelve su ID. */
 export const insertTask = async (db: Db, options: InsertTaskOptions): Promise<string> => {
   const now = options.createdAt ?? new Date('2026-12-01T00:00:00.000Z');
   const result = await db.collection('tasks').insertOne({
     projectId: new ObjectId(options.projectId),
-    code: options.code ?? `T-${new ObjectId().toHexString()}`,
+    code: options.code ?? `TEST-${(taskSequence += 1)}`,
     title: options.title ?? 'Tarea de prueba',
     description: options.description ?? '',
     status: options.status ?? 'todo',
