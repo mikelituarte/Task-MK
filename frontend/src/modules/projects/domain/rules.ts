@@ -11,3 +11,6 @@ export const RESOURCE_ID_PATTERN = /^[0-9a-f]{24}$/u;
 export function isResourceId(value: string): boolean {
   return RESOURCE_ID_PATTERN.test(value);
 }
+
+// Email al invitar (openapi.yaml, `InviteMemberRequest`).
+export const INVITE_EMAIL_MAX = 254;
