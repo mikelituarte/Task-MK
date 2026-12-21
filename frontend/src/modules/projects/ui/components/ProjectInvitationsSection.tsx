@@ -17,7 +17,7 @@ import type { ProjectInvitation } from '../../domain';
 import { membershipErrorMessage } from '../projectErrors';
 import { projectsTexts } from '../texts';
 
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { RoleBadge } from './RoleBadge';
 
 const texts = projectsTexts.pendingInvitations;
