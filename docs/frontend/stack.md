@@ -2,7 +2,7 @@
 
 Paquete `frontend/`: SPA en React 19 y TypeScript, construida con Vite 8, sobre Node.js 26 en desarrollo (`node:26-alpine`, ver [`docs/infrastructure/stack.md`](../infrastructure/stack.md)).
 
-El núcleo compartido (errores, configuración y cliente HTTP con CSRF y refresh) se describe en [`http-client.md`](http-client.md), el armazón de la aplicación (providers, router, guards, layouts, tema y errores), en [`app-shell.md`](app-shell.md), el módulo `auth` y el arnés de E2E, en [`auth.md`](auth.md), y el módulo `projects`, en [`projects.md`](projects.md).
+El núcleo compartido (errores, configuración y cliente HTTP con CSRF y refresh) se describe en [`http-client.md`](http-client.md), el armazón de la aplicación (providers, router, guards, layouts, tema y errores), en [`app-shell.md`](app-shell.md), el módulo `auth` y el arnés de E2E, en [`auth.md`](auth.md), el módulo `projects`, en [`projects.md`](projects.md), y el módulo `tasks`, en [`tasks.md`](tasks.md).
 
 ## Dependencias (SEC-009)
 

@@ -13,8 +13,12 @@ import { vi } from 'vitest';
 import { createHttpClient, useSessionStore, type HttpClient } from '@/shared/infrastructure/http';
 import { createQueryClient } from '@/shared/infrastructure/query';
 
-import { TasksProvider, type TasksDependencies } from '../../application';
+import type { HttpHandler } from 'msw';
+
+import { TasksProvider, useTaskViewStore, type TaskView, type TasksDependencies } from '../../application';
 import { createAxiosTaskRepository } from '../AxiosTaskRepository';
+
+import { createTasksServer, PROJECT_ID, requestsOf, searchOf } from './tasksServer';
 
 export type WithModules = (client: HttpClient, children: ReactNode) => ReactNode;
 
@@ -69,3 +73,38 @@ export function stubPointerApis(): void {
     }
   }
 }
+
+interface TasksScenario {
+  readonly server: { use: (...handlers: HttpHandler[]) => void };
+  readonly routes: RouteObject[];
+  readonly path: string;
+  readonly withModules: WithModules;
+  readonly extra?: ReactNode;
+  readonly initial?: Parameters<typeof createTasksServer>[0];
+  readonly view?: TaskView;
+}
+
+// Backend falso nuevo, vista inicial (tabla o Kanban) y las rutas montadas en `path`.
+export function renderTasksScenario({
+  server,
+  routes,
+  path,
+  withModules,
+  extra,
+  initial = {},
+  view = 'table',
+}: TasksScenario) {
+  useTaskViewStore.setState({ view });
+  const backend = createTasksServer(initial);
+  server.use(...backend.handlers);
+  const rendered = renderTasksRoutes(routes, path, { withModules, extra });
+  return { ...rendered, backend };
+}
+
+export type TasksBackend = ReturnType<typeof renderTasksScenario>['backend'];
+
+export const tasksPath = (search = '') => `/projects/${PROJECT_ID}/tasks${search}`;
+export const taskPath = (taskId: string, search = '') => `/projects/${PROJECT_ID}/tasks/${taskId}${search}`;
+
+export const listSearches = (backend: TasksBackend) => requestsOf(backend, 'list').map((request) => searchOf(request));
+export const lastListSearch = (backend: TasksBackend) => listSearches(backend).at(-1) ?? new URLSearchParams();
