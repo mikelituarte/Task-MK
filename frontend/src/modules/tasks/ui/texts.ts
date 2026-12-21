@@ -145,6 +145,18 @@ export const tasksTexts = {
     cancel: 'Cancelar',
     saved: 'Cambios guardados.',
   },
+  projectNotFound: {
+    title: 'Proyecto no encontrado',
+    // No distingue un proyecto inexistente de uno sin acceso (SEC-015).
+    description: 'No existe o no tienes acceso a él.',
+    back: 'Volver a proyectos',
+  },
+  archivedNotice: {
+    title: 'Proyecto archivado',
+    description: 'Es de solo lectura: no se pueden crear, editar, eliminar ni cambiar de estado sus tareas.',
+    ownerDescription:
+      'Es de solo lectura: no se pueden crear, editar, eliminar ni cambiar de estado sus tareas. Desarchívalo en los ajustes para volver a editarlas.',
+  },
   notFound: {
     title: 'Tarea no encontrada',
     // No distingue una tarea inexistente, eliminada o de otro proyecto (SEC-015).

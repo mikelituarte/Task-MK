@@ -25,12 +25,10 @@ El contrato es el de `docs/backend/openapi.yaml`, con las reglas de [`docs/backe
 
 **Uso de `projects`.** Solo a través de su `index.ts` (§3.4, regla 5):
 
-- `useProjectPermissions`, `findMember` y los tipos;
-- `ProjectGate`, que carga el proyecto de la ruta con «no encontrado» sin motivo;
-- `ArchivedNotice`;
-- `invalidateAfterProjectError`.
+- `useProject`, `useProjectPermissions`, `findMember` y los tipos;
+- `invalidateAfterProjectError`, añadido a `projects/index.ts` en FE-F7.
 
-Los tres últimos se añadieron a `projects/index.ts` en FE-F7. `ConfirmDialog` se movió de `projects/ui/components` a `shared/ui`, sin cambios.
+**Sin componentes de `projects`.** `index.ts` no exporta componentes: el arranque lo importa para `ProjectsProvider`, y todo lo que exporte acabaría en el chunk principal en lugar de en el de su página (D-35). Por eso `tasks` tiene su propia carga del proyecto de la ruta (`TaskProjectGate`, con «no encontrado» sin motivo) y su aviso de archivado (`ArchivedProjectNotice`). Exportar desde `projects` los equivalentes añadía unos 4 kB gzip al chunk principal. `ConfirmDialog` se movió de `projects/ui/components` a `shared/ui`, sin cambios.
 
 ## Adaptador y DTO
 
@@ -118,7 +116,7 @@ El estado actual aparece marcado y desactivado en el menú, así que elegirlo no
 
 | Ruta | Pantalla |
 |---|---|
-| `/projects/:projectId/tasks` | `TasksPage` (con `ProjectGate`): cabecera, alta, aviso de archivado, filtros, selector de vista y tabla o Kanban |
+| `/projects/:projectId/tasks` | `TasksPage` (con `TaskProjectGate`): cabecera, alta, aviso de archivado, filtros, selector de vista y tabla o Kanban |
 | `/projects/:projectId/tasks/:taskId` | `TaskDetailPage`: panel lateral (`Sheet`) sobre la lista. Recibe el proyecto por el contexto del `Outlet` |
 
 - **Tabla:** columnas de código, título (enlace al panel), estado (`StatusMenu`), prioridad, tipo, asignado y vencimiento. Debajo, el tamaño de página y la paginación.
@@ -157,9 +155,9 @@ El estado actual aparece marcado y desactivado en el menú, así que elegirlo no
 
 | Situación | UI |
 |---|---|
-| Proyecto archivado | `ArchivedNotice` en la lista y en el panel. Sin alta, edición, eliminación ni cambio de estado: el estado se muestra como distintivo |
+| Proyecto archivado | `ArchivedProjectNotice` en la lista y en el panel. Sin alta, edición, eliminación ni cambio de estado: el estado se muestra como distintivo |
 | Eliminar | Solo `owner` o autor (`canDeleteTask`), con confirmación (`ConfirmDialog`). Sin usuario confirmado, nadie |
-| 404 de proyecto | «Proyecto no encontrado» (`ProjectGate`), sin indicar el motivo |
+| 404 de proyecto | «Proyecto no encontrado» (`TaskProjectGate`), sin indicar el motivo |
 | 404 de tarea | «Tarea no encontrada» en el panel, sin indicar el motivo |
 | 403 | «No tienes permiso para esta acción. Puede que haya cambiado tu rol en el proyecto.» |
 | 422 `PROJECT_ARCHIVED` | Mensaje de archivado y el proyecto se invalida: la UI pasa a solo lectura |
@@ -233,3 +231,4 @@ Estos componentes pueden inyectar estilos:
 8. **Tests de dominio.** `tasks` y `projects` los tienen (`domain/*.test.ts`); `auth` no.
 9. **Tests de esquemas.** `tasks` tiene uno por esquema (`taskForm.schema.test.ts`). `auth` y `projects` agrupan los suyos en `ui/forms/schemas.test.ts`.
 10. **Avisos que sobreviven al desmontaje.** `useChangeTaskStatus` acepta `onError` en las opciones del hook y `useDeleteTask` acepta `onDeleted`, porque el componente que lanza la mutación puede desmontarse. `projects` usa los callbacks de `mutate` o espera con `mutateAsync`.
+11. **Carga del proyecto y aviso de archivado duplicados.** `TaskProjectGate` y `ArchivedProjectNotice` repiten `ProjectGate` y `ArchivedNotice` de `projects`, que no pueden exportarse por `index.ts` sin entrar en el chunk principal. F9 puede valorar un componente genérico en `shared/ui` que reciba el estado de la consulta y los textos.

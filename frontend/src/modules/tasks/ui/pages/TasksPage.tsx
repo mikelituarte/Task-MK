@@ -1,18 +1,20 @@
 // Tareas de un proyecto (plan-frontend F7, tarea 5): filtros en la URL, tabla o Kanban y el panel de
 // detalle en la ruta anidada (`<Outlet />`, que recibe el proyecto por contexto).
 //
-// Un 404 del proyecto se muestra como «no encontrado» sin indicar el motivo (`ProjectGate`). En un
-// proyecto archivado no hay ninguna acción de escritura y se muestra `ArchivedNotice`.
+// Un 404 del proyecto se muestra como «no encontrado» sin indicar el motivo (`TaskProjectGate`). En un
+// proyecto archivado no hay ninguna acción de escritura y se muestra `ArchivedProjectNotice`.
 import { Suspense } from 'react';
 import { Link, Outlet, useParams } from 'react-router-dom';
 
-import { ArchivedNotice, ProjectGate, useProjectPermissions, type Project } from '@/modules/projects';
+import { useProjectPermissions, type Project } from '@/modules/projects';
 import { PageHeader } from '@/shared/ui/PageHeader';
 
 import { useTaskViewStore } from '../../application';
+import { ArchivedProjectNotice } from '../components/ArchivedProjectNotice';
 import { CreateTaskDialog } from '../components/CreateTaskDialog';
 import { TaskBoard } from '../components/TaskBoard';
 import { TaskFiltersBar } from '../components/TaskFiltersBar';
+import { TaskProjectGate } from '../components/TaskProjectGate';
 import { TaskTable } from '../components/TaskTable';
 import { ViewToggle } from '../components/ViewToggle';
 import { tasksTexts } from '../texts';
@@ -37,7 +39,7 @@ function ProjectTasks({ project }: { readonly project: Project }) {
           {project.name}
         </Link>
       </nav>
-      {project.archived ? <ArchivedNotice owner={permissions.isOwner} /> : null}
+      {project.archived ? <ArchivedProjectNotice owner={permissions.isOwner} /> : null}
       <TaskFiltersBar project={project} filters={filters} change={change} setSearch={setSearch} clear={clear} />
       <div className="mb-4">
         <ViewToggle
@@ -68,5 +70,5 @@ function ProjectTasks({ project }: { readonly project: Project }) {
 
 export function TasksPage() {
   const projectId = useParams()['projectId'] ?? '';
-  return <ProjectGate projectId={projectId}>{(project) => <ProjectTasks project={project} />}</ProjectGate>;
+  return <TaskProjectGate projectId={projectId}>{(project) => <ProjectTasks project={project} />}</TaskProjectGate>;
 }

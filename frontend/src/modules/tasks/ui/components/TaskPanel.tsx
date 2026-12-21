@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { useSession } from '@/modules/auth';
-import { ArchivedNotice, useProjectPermissions, type Project } from '@/modules/projects';
+import { useProjectPermissions, type Project } from '@/modules/projects';
 import { formatDate } from '@/shared/lib';
 import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
@@ -28,6 +28,7 @@ import { assigneeName, personName } from '../people';
 import { isNotFound, taskErrorMessage } from '../taskErrors';
 import { tasksTexts } from '../texts';
 
+import { ArchivedProjectNotice } from './ArchivedProjectNotice';
 import { StatusMenu } from './StatusMenu';
 import { PriorityBadge, TypeBadge } from './TaskBadges';
 
@@ -122,7 +123,7 @@ function TaskDetail({ project, task, onClose }: TaskDetailProps) {
       </SheetHeader>
       <div className="flex flex-col gap-6 px-4 pb-6">
         {/* Si el proyecto se archiva mientras se edita, el formulario se cierra y esto explica por qué. */}
-        {project.archived ? <ArchivedNotice owner={permissions.isOwner} /> : null}
+        {project.archived ? <ArchivedProjectNotice owner={permissions.isOwner} /> : null}
         {editing && canEdit ? (
           <TaskForm
             project={project}

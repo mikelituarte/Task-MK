@@ -26,7 +26,7 @@ El contrato es el de `docs/backend/openapi.yaml`, con las reglas de [`docs/backe
 | `useProjectPermissions(project)` | `{ role, isOwner, canWrite }` del usuario actual. |
 | `usePendingInvitationsCount()` | `meta.total` de mis invitaciones, para el indicador de `AppLayout` (F6). `undefined` mientras carga o si falla. |
 | `ProjectsProvider`, `createProjectsDependencies`, `ProjectsDependencies` | Inyección desde `app`. |
-| `ProjectGate`, `ArchivedNotice`, `invalidateAfterProjectError` | Para `tasks` (FE-F7): carga del proyecto de la ruta con «no encontrado» sin motivo, aviso de archivado e invalidación del proyecto tras un 404, 403 o 422 `PROJECT_ARCHIVED` de una mutación de tareas. Ver [`tasks.md`](tasks.md). |
+| `invalidateAfterProjectError` | Para `tasks` (FE-F7): invalida el proyecto tras un 404, 403 o 422 `PROJECT_ARCHIVED` de una mutación de tareas. Ver [`tasks.md`](tasks.md). |
 
 ## Adaptador y DTO
 
