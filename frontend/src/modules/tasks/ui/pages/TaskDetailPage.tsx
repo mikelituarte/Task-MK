@@ -1,28 +1,37 @@
-// Página provisional (plan-frontend F3, tarea 3): la sustituye F7. Panel lateral (`Sheet`) sobre la
-// lista de tareas; al cerrarlo vuelve a la lista.
-import { useNavigate } from 'react-router-dom';
+// Panel lateral (`Sheet`) de una tarea en la ruta anidada `/projects/:projectId/tasks/:taskId`
+// (plan-frontend F7, tarea 5). Se pinta dentro de `TasksPage`, que le pasa el proyecto ya cargado.
+// Al cerrarse vuelve a la lista conservando los filtros (`search` de la URL).
+import { useCallback } from 'react';
+import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/shared/ui/sheet';
+import type { Project } from '@/modules/projects';
+import { Sheet, SheetContent } from '@/shared/ui/sheet';
 
-import { tasksTexts } from '../texts';
+import { TaskPanel } from '../components/TaskPanel';
 
 export function TaskDetailPage() {
+  const project = useOutletContext<Project>();
+  const taskId = useParams()['taskId'] ?? '';
   const navigate = useNavigate();
+  const { search } = useLocation();
+
+  // Asíncrono en el data router: quien lo llama espera antes de tocar la caché.
+  const close = useCallback(
+    () => navigate({ pathname: `/projects/${project.id}/tasks`, search }),
+    [navigate, project.id, search],
+  );
 
   return (
     <Sheet
       open
       onOpenChange={(open) => {
         if (!open) {
-          void navigate('..');
+          void close();
         }
       }}
     >
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle>{tasksTexts.detail.title}</SheetTitle>
-          <SheetDescription>{tasksTexts.provisional}</SheetDescription>
-        </SheetHeader>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+        <TaskPanel project={project} taskId={taskId} onClose={close} />
       </SheetContent>
     </Sheet>
   );

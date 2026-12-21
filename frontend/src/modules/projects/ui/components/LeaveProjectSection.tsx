@@ -12,7 +12,7 @@ import { useLeaveProject } from '../../application';
 import { membershipErrorMessage } from '../projectErrors';
 import { projectsTexts } from '../texts';
 
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 
 const texts = projectsTexts.leave;
 

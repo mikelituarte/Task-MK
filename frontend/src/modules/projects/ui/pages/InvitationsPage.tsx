@@ -23,7 +23,7 @@ import { Pagination } from '@/shared/ui/Pagination';
 
 import { useAcceptInvitation, useDeclineInvitation, useMyInvitations } from '../../application';
 import { PROJECT_ERROR_CODES, type MyInvitation } from '../../domain';
-import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { EXPIRY_FORMAT } from '../components/ProjectInvitationsSection';
 import { RoleBadge } from '../components/RoleBadge';
 import { myInvitationErrorMessage } from '../projectErrors';

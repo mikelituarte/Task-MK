@@ -1,6 +1,6 @@
-// Confirmación de una acción con `AlertDialog` (plan-frontend F6: quitar, abandonar, cancelar,
-// rechazar y degradarse a sí mismo). Controlado: quien lo usa decide cuándo se abre, también sin
-// botón disparador (p. ej. al elegir un rol en un `Select`).
+// Confirmación de una acción con `AlertDialog`: quitar, abandonar, cancelar, rechazar y degradarse
+// a sí mismo (F6), y eliminar una tarea (F7). Controlado: quien lo usa decide cuándo se abre, también
+// sin botón disparador (p. ej. al elegir un rol en un `Select`). Sin textos propios: los pasa cada módulo.
 import {
   AlertDialog,
   AlertDialogAction,
