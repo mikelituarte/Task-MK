@@ -22,7 +22,8 @@ function renderAt(path: string, status: SessionStatus) {
   return router;
 }
 
-const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
+// Margen para la carga diferida de los chunks de cada módulo cuando la suite completa va cargada.
+const heading = (name: string) => screen.findByRole('heading', { level: 1, name }, { timeout: 5000 });
 
 describe('rutas (tabla de F3)', () => {
   it.each([
@@ -49,9 +50,10 @@ describe('rutas (tabla de F3)', () => {
     expect(screen.getByRole('navigation', { name: sharedTexts.navigation.main })).toBeInTheDocument();
   });
 
+  // `t1` no es un ID válido: el panel muestra «no encontrado» sin pedirlo (SEC-015).
   it('el detalle de una tarea se abre en un panel lateral sobre la lista', async () => {
     renderAt(`/projects/${TEST_PROJECT.id}/tasks/t1`, 'authenticated');
-    expect(await screen.findByRole('dialog', { name: 'Detalle de la tarea' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Tarea no encontrada' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Tareas', hidden: true })).toBeInTheDocument();
   });
 

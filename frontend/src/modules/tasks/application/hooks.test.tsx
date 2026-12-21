@@ -315,7 +315,10 @@ describe('taskViewStore', () => {
     const stored = await storage?.getItem(TASK_VIEW_STORAGE_KEY);
     expect(stored?.state).toEqual({ view: 'kanban' });
 
-    await storage?.setItem(TASK_VIEW_STORAGE_KEY, { state: { view: 'grid' } as unknown as { view: 'table' }, version: 1 });
+    await storage?.setItem(TASK_VIEW_STORAGE_KEY, {
+      state: { view: 'grid' } as unknown as { view: 'table' },
+      version: 1,
+    });
     await useTaskViewStore.persist.rehydrate();
     expect(useTaskViewStore.getState().view).toBe('kanban');
     useTaskViewStore.getState().setView('table');

@@ -1,4 +1,4 @@
-// Providers para los tests de `app` (rutas, layouts): React Query y módulos auth y projects falsos,
+// Providers para los tests de `app` (rutas, layouts): React Query y módulos auth, projects y tasks falsos,
 // inyectados por sus Context públicos (plan-frontend §6.2: sin mocks de módulos). No lo importa el
 // código de la aplicación, así que no llega al build.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -6,10 +6,12 @@ import type { ReactNode } from 'react';
 
 import { AuthProvider, type AuthDependencies, type User } from '@/modules/auth';
 import { ProjectsProvider, type Project, type ProjectsDependencies } from '@/modules/projects';
+import { TasksProvider, type TasksDependencies } from '@/modules/tasks';
 import { AppError } from '@/shared/domain';
 
 type Repository = AuthDependencies['repository'];
 type ProjectRepository = ProjectsDependencies['repository'];
+type TaskRepository = TasksDependencies['repository'];
 
 export const TEST_USER: User = { id: '0123456789abcdef01234567', email: 'ana@example.com', name: 'Ana' };
 
@@ -86,18 +88,40 @@ export function createTestProjects(repository: Partial<ProjectRepository> = {}):
   };
 }
 
+// Repositorio de tareas sin tareas; las escrituras no tienen red.
+export function createTestTasks(repository: Partial<TaskRepository> = {}): TasksDependencies {
+  return {
+    repository: {
+      list: (_projectId, query) =>
+        Promise.resolve({ data: [], meta: { page: query.page, pageSize: query.pageSize, total: 0 } }),
+      get: () =>
+        Promise.reject(
+          new AppError({ kind: 'notFound', status: 404, code: 'TASK_NOT_FOUND', message: 'no encontrado' }),
+        ),
+      create: unavailable,
+      update: unavailable,
+      changeStatus: unavailable,
+      remove: unavailable,
+      ...repository,
+    },
+  };
+}
+
 interface TestProvidersProps {
   children: ReactNode;
   auth?: AuthDependencies;
   projects?: ProjectsDependencies;
+  tasks?: TasksDependencies;
 }
 
-export function TestProviders({ children, auth, projects }: TestProvidersProps) {
+export function TestProviders({ children, auth, projects, tasks }: TestProvidersProps) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider value={auth ?? createTestAuth().deps}>
-        <ProjectsProvider value={projects ?? createTestProjects()}>{children}</ProjectsProvider>
+        <ProjectsProvider value={projects ?? createTestProjects()}>
+          <TasksProvider value={tasks ?? createTestTasks()}>{children}</TasksProvider>
+        </ProjectsProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

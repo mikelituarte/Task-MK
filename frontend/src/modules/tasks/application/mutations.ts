@@ -89,8 +89,14 @@ export interface ChangeTaskStatusInput {
 
 export const changeStatusMutationKey = (projectId: Id) => [...taskKeys.all, 'changeStatus', projectId] as const;
 
+interface ChangeTaskStatusOptions {
+  // Se llama aunque el componente que lanzó el cambio ya no esté montado (p. ej. una tarjeta que ha
+  // cambiado de columna).
+  readonly onError?: (error: unknown) => void;
+}
+
 // Único hook de cambio de estado (plan-frontend F7): lo usan la tabla, el Kanban y el panel.
-export function useChangeTaskStatus(projectId: Id) {
+export function useChangeTaskStatus(projectId: Id, { onError }: ChangeTaskStatusOptions = {}) {
   const { repository } = useTasksDependencies();
   const queryClient = useQueryClient();
   const mutationKey = changeStatusMutationKey(projectId);
@@ -115,6 +121,7 @@ export function useChangeTaskStatus(projectId: Id) {
       if (result) {
         restoreTaskCaches(queryClient, result.snapshot);
       }
+      onError?.(error);
       return invalidateAfterTaskError(queryClient, projectId, task.id, error);
     },
     onSettled: (_data, _error, { task }) => {
