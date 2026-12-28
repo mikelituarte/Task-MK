@@ -3,7 +3,7 @@
 # Funciona con read_only, tmpfs en /tmp, cap_drop: [ALL] y no-new-privileges.
 
 # node:26-alpine (Node 26.13.1), la misma base y digest que docs/infrastructure/stack.md.
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS deps
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 # --ignore-scripts siempre (D-11). Lista explícita de paquetes cuyos scripts se ejecutan
@@ -29,7 +29,7 @@ RUN node_modules/.bin/tsc -p tsconfig.build.json \
 
 # Producción: solo dist/, data/ (lista de contraseñas comunes, D-36), package.json (lo
 # necesitan los imports #src/*, D-02) y dependencias de producción. Ficheros de root, de solo lectura para el usuario node.
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS prod
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS prod
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
